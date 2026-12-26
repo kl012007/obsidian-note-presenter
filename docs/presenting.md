@@ -23,6 +23,7 @@ The screen stays on while you present. If you change the note, the slides change
 | Speaker window | | S |
 | Pen, erase | | D, C |
 | Pointer | | L |
+| Draw for a moment | Apple Pencil | |
 | Blank screen | | B or . |
 | Full screen on or off | | F |
 | Close | Tap × | Esc |
@@ -45,6 +46,20 @@ The keys for the tools work even when the buttons are off. On a phone you need t
 ## Pen and pointer
 
 The pen draws on the slide. Each slide keeps its drawing until you close the presentation. The pointer is a red dot that follows your finger or mouse. While the pen or the pointer is on, tapping doesn't change the slide.
+
+## Apple Pencil
+
+Draw straight on the slide to circle or underline something. There is nothing to turn on first. The ink goes away by itself, 4 seconds after you lift the pencil, or as soon as the slide changes.
+
+- **Fingers still work as usual.** Tap or swipe with a finger to change the slide. The pencil never does that.
+- **Rest your hand on the screen.** While you draw, it is ignored.
+- **Press harder** for a thicker line.
+- **Tap a link, button or video** with the pencil to use it. Move the pencil to draw over it. YouTube and Vimeo players, web pages and Manim scenes you can drag keep the pencil to themselves.
+- C or the eraser button removes the ink at once.
+
+To keep a drawing until the end, turn on the pen first (D, or the pen button). While the pointer is on, the pencil moves the pointer.
+
+In the settings, **Apple Pencil** sets how long the ink stays: 2, 4 or 8 seconds, until the next slide, or no drawing at all. Other pens that the device knows as a pen, such as an S Pen or a Surface Pen, work the same way.
 
 ## Speaker window
 

@@ -62,6 +62,7 @@ Leave a blank line above `---`. Slides work without it, but Obsidian then shows 
 | Play video or Manim | Tap it | P |
 | Notes, speaker window | | N, S |
 | Pen, erase, pointer | | D, C, L |
+| [Draw for a moment](docs/presenting.md#apple-pencil) | Apple Pencil | |
 | Blank screen, full screen | | B, F |
 | Close | | Esc |
 

@@ -1,5 +1,6 @@
 import { Modal, Notice, Platform, Scope, TFile, setIcon } from "obsidian";
 import { Deck } from "./deck";
+import { Ink } from "./ink";
 import type NotePresenterPlugin from "./main";
 import { parseSlides } from "./parse";
 import { Pen } from "./pen";
@@ -28,6 +29,8 @@ export class Show extends Modal {
 	private notes!: HTMLElement;
 	private overview: HTMLElement | null = null;
 	private pen!: Pen;
+	private ink!: Ink;
+	private inkSlide = -1;
 	private dot!: HTMLElement;
 	private buttons: Record<string, HTMLElement> = {};
 	private idle = 0;
@@ -45,6 +48,10 @@ export class Show extends Modal {
 		const host = root.createDiv();
 		this.deck = new Deck(this.app, host, this.file.path, { manim: this.plugin.settings.autoplayManim, onChange: () => this.changed() });
 		this.pen = new Pen(this.deck);
+		this.ink = new Ink(root, () => {
+			const { pencil } = this.plugin.settings;
+			return pencil === "off" || this.overview || this.pen.on || root.hasClass("is-dot") ? 0 : pencil === "slide" ? Infinity : +pencil;
+		});
 		this.dot = root.createDiv({ cls: "np-dot" });
 		this.progress = root.createDiv({ cls: "np-progress" }).createDiv();
 		this.notes = root.createDiv({ cls: "np-notes np-ui" });
@@ -67,6 +74,7 @@ export class Show extends Modal {
 	onClose() {
 		window.clearTimeout(this.idle);
 		window.clearTimeout(this.spotTimer);
+		this.ink.clear();
 		this.deck.unload();
 		this.undo.reverse().forEach((f) => f());
 		this.root.remove();
@@ -141,7 +149,7 @@ export class Show extends Modal {
 		this.count.addEventListener("click", () => this.toggleOverview());
 		add("next", "chevron-right", "Next", () => this.deck.next());
 		add("pen", "pencil", "Pen", () => this.togglePen(), true);
-		add("erase", "eraser", "Erase drawing", () => this.pen.clear(), true);
+		add("erase", "eraser", "Erase drawing", () => this.erase(), true);
 		add("dot", "mouse-pointer-2", "Pointer", () => this.toggleDot(), true);
 		add("notes", "sticky-note", "Notes", () => this.toggleNotes(), true);
 		if (Platform.isDesktopApp) add("speaker", "monitor-speaker", "Speaker window", () => this.plugin.openSpeaker(), true);
@@ -160,6 +168,8 @@ export class Show extends Modal {
 		this.progress.style.width = `${((d.index + 1) / n) * 100}%`;
 		this.notes.setText(d.slides[d.index].notes || "No notes on this slide.");
 		this.pen.show(d.index);
+		if (this.inkSlide !== d.index) this.ink.clear();
+		this.inkSlide = d.index;
 		this.plugin.showChanged();
 	}
 
@@ -180,17 +190,22 @@ export class Show extends Modal {
 		root.addEventListener("pointerdown", (e) => {
 			const t = e.target as HTMLElement;
 			this.dot.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
-			down = e.button === 0 && e.isPrimary && !this.pen.on ? { x: e.clientX, y: e.clientY, free: !t.closest(INTERACTIVE) } : null;
+			down = e.button === 0 && e.isPrimary && !this.pen.on && !this.ink.takes(e) ? { x: e.clientX, y: e.clientY, free: !t.closest(INTERACTIVE) } : null;
 		});
 		root.addEventListener("pointercancel", () => { down = null; });
+		// The tap that changed the slide must not go on to press what is now under the finger.
+		let used = false;
+		root.addEventListener("touchstart", () => { used = false; }, { passive: true });
+		root.addEventListener("touchend", (e) => { if (used && e.cancelable) e.preventDefault(); used = false; }, { passive: false });
 		root.addEventListener("pointerup", (e) => {
 			const from = down;
 			down = null;
 			if (!from || this.overview) return;
 			const dx = e.clientX - from.x, dy = e.clientY - from.y, touch = e.pointerType !== "mouse";
-			if (touch && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (dx < 0) this.forward(); else this.deck.prev(); return; }
+			if (touch && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) { used = true; if (dx < 0) this.forward(); else this.deck.prev(); return; }
 			if (!from.free || Math.hypot(dx, dy) > 10 || root.hasClass("is-dot")) return;
 			if (touch) this.wake();
+			used = touch;
 			if (e.clientX < root.clientWidth * 0.25) this.deck.prev(); else this.forward();
 		});
 		root.addEventListener("click", (e) => {
@@ -224,7 +239,7 @@ export class Show extends Modal {
 			case "n": this.toggleNotes(); break;
 			case "s": if (Platform.isDesktopApp) this.plugin.openSpeaker(); break;
 			case "d": this.togglePen(); break;
-			case "c": this.pen.clear(); break;
+			case "c": this.erase(); break;
 			case "l": this.toggleDot(); break;
 			case "f": if (Platform.isDesktopApp) this.toggleFullscreen(); break;
 			case "b": case ".": this.root.toggleClass("is-blank", !this.root.hasClass("is-blank")); break;
@@ -275,6 +290,8 @@ export class Show extends Modal {
 		if (e?.matches("video, .manim-live")) this.deck.current?.togglePlay(e);
 		else e?.click();
 	}
+
+	private erase() { this.pen.clear(); this.ink.clear(); }
 
 	private togglePen() {
 		this.pen.toggle();
