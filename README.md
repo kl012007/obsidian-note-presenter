@@ -67,6 +67,10 @@ Leave a blank line above `---`. Slides work without it, but Obsidian then shows 
 
 Turn on **Presenter tools** in the settings to get buttons for the pen, pointer, notes and timer. The speaker window needs desktop.
 
+## Remote
+
+Use a second phone as the remote: a trackpad, back and forward buttons, and your notes, which the audience does not see. It works phone to phone over Wi-Fi, through [LAN Link](https://github.com/kl012007/obsidian-demo-lan-link). See [how to connect](docs/remote.md).
+
 ## Morph
 
 ![Three photos in a row. One moves to the side, becomes the background, and turns into the next photo](docs/img/pictures.gif)

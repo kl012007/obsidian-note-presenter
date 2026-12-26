@@ -1,5 +1,6 @@
 import { Editor, MarkdownView, Notice, Platform, Plugin, TFile } from "obsidian";
 import { parseSlides, slideAt } from "./parse";
+import { Remote } from "./remote";
 import { SAMPLE } from "./sample";
 import { PresenterSettingTab, Settings, DEFAULTS, loadSettings } from "./settings";
 import { Show, present } from "./show";
@@ -9,6 +10,7 @@ import { PREVIEW, PreviewView, SPEAKER, SpeakerView } from "./views";
 export default class NotePresenterPlugin extends Plugin {
 	settings: Settings = { ...DEFAULTS };
 	show: Show | null = null;
+	private remote!: Remote;
 
 	async onload() {
 		this.settings = loadSettings(await this.loadData());
@@ -21,6 +23,9 @@ export default class NotePresenterPlugin extends Plugin {
 			if (f?.extension === "md") void present(this, f, null);
 			else new Notice("Open a note first.");
 		});
+		this.remote = new Remote(this);
+		this.addRibbonIcon("smartphone", "Presenter remote", () => this.remote.open());
+		this.addCommand({ id: "remote", name: "Open remote", icon: "smartphone", callback: () => this.remote.open() });
 		const onNote = (id: string, name: string, icon: string, run: (f: TFile) => void) => this.addCommand({
 			id, name, icon, checkCallback: (checking) => {
 				const f = this.app.workspace.getActiveFile();
@@ -85,6 +90,7 @@ export default class NotePresenterPlugin extends Plugin {
 	}
 
 	showChanged() {
+		this.remote.changed();
 		const leaves = this.app.workspace.getLeavesOfType(SPEAKER);
 		if (this.show) leaves.forEach((l) => { if (l.view instanceof SpeakerView) l.view.update(); });
 		else leaves.forEach((l) => l.detach());

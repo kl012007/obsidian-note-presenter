@@ -236,7 +236,7 @@
 .has-progress .np-progress { display: block; }
 .np-progress > div { height: 100%; width: 0; background: var(--interactive-accent); transition: width 0.3s; }
 .np-dot { position: absolute; z-index: 6; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ff2d46; box-shadow: 0 0 16px 5px rgba(255, 45, 70, 0.65); pointer-events: none; display: none; }
-.is-dot > .np-dot { display: block; }
+.is-dot > .np-dot, .is-remote > .np-dot { display: block; }
 .np-pen { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
 .np-pen.is-on { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .np-pen.is-empty { display: none; }
@@ -252,6 +252,35 @@
 .np-overview button { height: auto; width: auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; text-align: start; white-space: normal; overflow: hidden; padding: 12px 14px; border: 2px solid transparent; border-radius: 10px; background: #242429; color: #f5f5f7; box-shadow: none; font-size: 15px; line-height: 1.3; cursor: pointer; }
 .np-overview button.is-current { border-color: var(--interactive-accent); }
 .np-overview .np-overview-number { opacity: 0.55; font-size: 12px; }
+
+/* ---------- Remote ---------- */
+.np-show.np-remote {
+	display: flex; flex-direction: column; gap: 12px; cursor: default; background: #101013; color: #f2f2f4;
+	padding: calc(8px + var(--np-top)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + var(--np-end)) calc(12px + env(safe-area-inset-left, 0px));
+}
+/* Below the window buttons. */
+body:not(.is-mobile) .np-show.np-remote { padding-top: 40px; }
+.np-remote button:not(.mod-cta) { color: inherit; background: #26262c; border: 0; box-shadow: none; }
+.np-remote-top { display: flex; align-items: center; gap: 14px; font-size: 16px; font-variant-numeric: tabular-nums; }
+.np-remote-top > :first-child { flex: 1; font-weight: 600; }
+.np-remote-top button { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+.np-remote-pad { flex: 5 1 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border-radius: 20px; background: #1b1b20; border: 1px solid #34343c; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.np-remote-pad:active { background: #212127; }
+.np-remote-hint { padding: 0 24px; text-align: center; color: #a0a0aa; pointer-events: none; }
+.np-remote-row { display: flex; gap: 12px; }
+.np-remote-row button { flex: 1; height: 76px; border-radius: 16px; touch-action: none; }
+.np-remote-row button:active { background: #3d3d47; }
+.np-remote-row svg { width: 36px; height: 36px; }
+.np-remote:not(.is-live) .np-remote-row { opacity: 0.4; pointer-events: none; }
+.np-remote-notes { flex: 3 1 0; min-height: 0; overflow-y: auto; touch-action: pan-y; white-space: pre-wrap; font-size: 19px; line-height: 1.5; }
+.np-remote-next { margin-top: 12px; font-size: 15px; color: #a0a0aa; }
+@media (orientation: landscape) and (max-height: 500px) {
+	.np-show.np-remote { display: grid; grid-template: auto minmax(0, 1fr) auto / 3fr 2fr; }
+	.np-remote-top { grid-column: 1 / -1; }
+	.np-remote-pad { grid-row: 2 / 4; }
+	.np-remote-row { grid-area: 3 / 2; }
+	.np-remote-notes { grid-area: 2 / 2; }
+}
 
 /* ---------- Preview and speaker window ---------- */
 .np-preview { display: flex; flex-direction: column; padding: 0 !important; }

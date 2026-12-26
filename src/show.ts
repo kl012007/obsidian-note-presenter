@@ -66,6 +66,7 @@ export class Show extends Modal {
 
 	onClose() {
 		window.clearTimeout(this.idle);
+		window.clearTimeout(this.spotTimer);
 		this.deck.unload();
 		this.undo.reverse().forEach((f) => f());
 		this.root.remove();
@@ -245,6 +246,34 @@ export class Show extends Modal {
 		// Before Obsidian sees them, so that its own hotkeys and the dialog's Escape stay out of the way.
 		window.addEventListener("keydown", listen, true);
 		this.undo.push(() => window.removeEventListener("keydown", listen, true));
+	}
+
+	private spot = { x: 0.5, y: 0.5 };
+	private spotTimer = 0;
+
+	/** Moves the pointer for the remote, by parts of the width of the screen. */
+	remoteMove(x: number, y: number) {
+		const w = this.root.clientWidth, h = this.root.clientHeight, s = this.spot, keep = (v: number) => Math.max(0, Math.min(1, v));
+		s.x = keep(s.x + x * 1.2);
+		s.y = keep(s.y + (y * 1.2 * w) / h);
+		this.dot.style.transform = `translate(${s.x * w}px, ${s.y * h}px)`;
+		this.showSpot();
+	}
+
+	private showSpot() {
+		this.root.addClass("is-remote");
+		window.clearTimeout(this.spotTimer);
+		this.spotTimer = window.setTimeout(() => this.root.removeClass("is-remote"), IDLE_MS);
+	}
+
+	/** Presses what is under the pointer. Anywhere but on a link, video or button nothing happens, so that a slip does not change the slide. */
+	remoteTap() {
+		if (!this.root.hasClass("is-remote")) { this.showSpot(); return; }
+		this.showSpot();
+		const hit = document.elementFromPoint(this.spot.x * this.root.clientWidth, this.spot.y * this.root.clientHeight);
+		const e = hit && this.root.contains(hit) ? hit.closest<HTMLElement>("a, button, summary, video, .manim-live, input[type=checkbox], .callout.is-collapsible > .callout-title") : null;
+		if (e?.matches("video, .manim-live")) this.deck.current?.togglePlay(e);
+		else e?.click();
 	}
 
 	private togglePen() {

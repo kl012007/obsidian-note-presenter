@@ -256,9 +256,9 @@ export class SlideView extends Component {
 		this.content.querySelectorAll("iframe, webview").forEach((f) => { const src = f.getAttribute("src"); if (src && (youtubeId(src) || vimeoId(src))) f.setAttribute("src", src); });
 	}
 
-	/** Plays or stops the first video or Manim scene. */
-	togglePlay() {
-		const m = this.content.querySelector<HTMLElement>("video, .manim-live");
+	/** Plays or stops a video or Manim scene: the first one, if none is given. */
+	togglePlay(e?: HTMLElement) {
+		const m = e || this.content.querySelector<HTMLElement>("video, .manim-live");
 		if (m instanceof HTMLVideoElement) { if (m.paused) play(m); else m.pause(); }
 		else if (m) manimButton(m)?.click();
 	}
