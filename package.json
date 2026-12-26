@@ -1,0 +1,19 @@
+{
+  "name": "note-presenter",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "tsc && node esbuild.config.mjs",
+    "dev": "node esbuild.config.mjs --watch",
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "jszip": "^3.10.2",
+    "mediabunny": "^1.66.8",
+    "obsidian": "^1.16.0",
+    "pptxgenjs": "^4.0.1",
+    "typescript": "^7.1.2"
+  }
+}

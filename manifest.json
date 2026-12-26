@@ -1,0 +1,10 @@
+{
+	"id": "note-presenter",
+	"name": "Note Presenter",
+	"version": "1.0.0",
+	"minAppVersion": "1.5.0",
+	"description": "Present a note as slides on mobile and desktop, with TikZ, Manim Live and video, and export it to PowerPoint, PDF, HTML or images.",
+	"author": "kl012007",
+	"authorUrl": "https://github.com/kl012007",
+	"isDesktopOnly": false
+}

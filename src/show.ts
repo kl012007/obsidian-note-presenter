@@ -1,0 +1,293 @@
+import { Modal, Notice, Platform, Scope, TFile, setIcon } from "obsidian";
+import { Deck } from "./deck";
+import type NotePresenterPlugin from "./main";
+import { parseSlides } from "./parse";
+import { Pen } from "./pen";
+import { LIGHT, Look, noteLook } from "./settings";
+
+/** Taps on these do what they normally do. */
+const INTERACTIVE = "a, button, input, select, textarea, summary, video, audio, iframe, webview, .manim-live-stage.is-interactive, .callout.is-collapsible > .callout-title, .is-scrolling, .np-ui";
+const IDLE_MS = 2500;
+
+export const clock = (ms: number) => { const s = Math.floor(ms / 1000), p = (n: number) => String(n).padStart(2, "0"); return `${s >= 3600 ? Math.floor(s / 3600) + ":" : ""}${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
+
+const keyboard = () => (navigator as unknown as { keyboard?: { lock?(keys: string[]): Promise<void>; unlock?(): void } }).keyboard;
+
+/**
+ * The full-screen presentation. It is a Modal because that brings its own keyboard scope
+ * and closes with the back button on Android. The dialog itself stays hidden.
+ */
+export class Show extends Modal {
+	deck!: Deck;
+	lookNow!: Look;
+	readonly started = Date.now();
+	private root!: HTMLElement;
+	private bar!: HTMLElement;
+	private count!: HTMLElement;
+	private progress!: HTMLElement;
+	private notes!: HTMLElement;
+	private overview: HTMLElement | null = null;
+	private pen!: Pen;
+	private dot!: HTMLElement;
+	private buttons: Record<string, HTMLElement> = {};
+	private idle = 0;
+	private undo: (() => void)[] = [];
+
+	constructor(private plugin: NotePresenterPlugin, readonly file: TFile, private note: string, private startLine: number | null) {
+		super(plugin.app);
+		// The dialog's own scope closes it on Escape before the pen or the overview can use the key.
+		this.scope = new Scope();
+	}
+
+	onOpen() {
+		this.containerEl.addClass("np-modal");
+		const root = this.root = this.containerEl.createDiv({ cls: "np-root np-show", attr: { "data-ignore-swipe": "true" } });
+		const host = root.createDiv();
+		this.deck = new Deck(this.app, host, this.file.path, { manim: this.plugin.settings.autoplayManim, onChange: () => this.changed() });
+		this.pen = new Pen(this.deck);
+		this.dot = root.createDiv({ cls: "np-dot" });
+		this.progress = root.createDiv({ cls: "np-progress" }).createDiv();
+		this.notes = root.createDiv({ cls: "np-notes np-ui" });
+		this.controls();
+		this.deck.load();
+		this.look();
+		this.update(this.note);
+		const line = this.startLine;
+		this.deck.go(line === null ? 0 : Math.max(0, this.deck.slides.findIndex((s, i, all) => line <= s.to || i === all.length - 1)), { instant: true });
+		this.pointer();
+		this.keys();
+
+		const changed = this.app.vault.on("modify", async (f) => { if (f === this.file) this.update(await this.app.vault.cachedRead(this.file)); });
+		this.undo.push(() => this.app.vault.offref(changed));
+		this.stayAwake();
+		this.goFullscreen();
+		this.wake();
+	}
+
+	onClose() {
+		window.clearTimeout(this.idle);
+		this.deck.unload();
+		this.undo.reverse().forEach((f) => f());
+		this.root.remove();
+		this.plugin.show = null;
+		this.plugin.showChanged();
+	}
+
+	private update(note: string) {
+		this.lookNow = noteLook(this.plugin.settings, note);
+		this.deck.set(parseSlides(note, this.lookNow.speech), this.lookNow);
+	}
+
+	private look() {
+		const look = noteLook(this.plugin.settings, this.note), body = document.body;
+		this.root.toggleClass("has-tools", look.tools);
+		this.root.toggleClass("has-progress", look.progress);
+		if (look.theme === "auto") return;
+		// Diagrams and Manim take their colours from the app theme, so make it match the slides.
+		const dark = !LIGHT.includes(look.theme), was = body.hasClass("theme-dark");
+		if (dark === was) return;
+		const set = (on: boolean) => { body.toggleClass("theme-dark", on); body.toggleClass("theme-light", !on); };
+		set(dark);
+		this.undo.push(() => set(was));
+	}
+
+	private goFullscreen() {
+		// On phones the presentation already covers the app, and iPhones have no full screen for web content.
+		if (!Platform.isDesktopApp) return;
+		this.enterFullscreen();
+		// Escape also leaves full screen. That ends the show, unless Escape was for the pen or the overview.
+		const left = () => { if (!document.fullscreenElement && Date.now() - this.escaped > 500) this.close(); };
+		document.addEventListener("fullscreenchange", left);
+		this.undo.push(() => {
+			document.removeEventListener("fullscreenchange", left);
+			keyboard()?.unlock?.();
+			if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+		});
+	}
+	private escaped = 0;
+
+	private enterFullscreen() {
+		// With the key locked, Escape reaches us and full screen stays.
+		void document.documentElement.requestFullscreen?.().then(() => keyboard()?.lock?.(["Escape"])).catch(() => {});
+	}
+
+	private toggleFullscreen() {
+		if (document.fullscreenElement) { this.escaped = Date.now(); void document.exitFullscreen(); }
+		else this.enterFullscreen();
+	}
+
+	private stayAwake() {
+		type Lock = { release(): Promise<void> };
+		const api = (navigator as unknown as { wakeLock?: { request(t: "screen"): Promise<Lock> } }).wakeLock;
+		let lock: Lock | null = null, over = false;
+		const ask = () => { if (document.visibilityState === "visible") api?.request("screen").then((l) => { if (over) void l.release(); else lock = l; }).catch(() => {}); };
+		ask();
+		document.addEventListener("visibilitychange", ask);
+		this.undo.push(() => { over = true; document.removeEventListener("visibilitychange", ask); void lock?.release().catch(() => {}); });
+	}
+
+	private controls() {
+		const bar = this.bar = this.root.createDiv({ cls: "np-bar np-ui" });
+		const add = (id: string, icon: string, label: string, run: () => void, tool = false) => {
+			const b = this.buttons[id] = bar.createEl("button", { cls: tool ? "np-tool" : "", attr: { "aria-label": label } });
+			setIcon(b, icon);
+			// Keep the focus where it is, or Space would press the button again.
+			b.addEventListener("pointerdown", (e) => e.preventDefault());
+			b.addEventListener("click", () => { run(); this.wake(); });
+		};
+		add("prev", "chevron-left", "Previous", () => this.deck.prev());
+		this.count = bar.createEl("button", { cls: "np-count", attr: { "aria-label": "All slides" } });
+		this.count.addEventListener("click", () => this.toggleOverview());
+		add("next", "chevron-right", "Next", () => this.deck.next());
+		add("pen", "pencil", "Pen", () => this.togglePen(), true);
+		add("erase", "eraser", "Erase drawing", () => this.pen.clear(), true);
+		add("dot", "mouse-pointer-2", "Pointer", () => this.toggleDot(), true);
+		add("notes", "sticky-note", "Notes", () => this.toggleNotes(), true);
+		if (Platform.isDesktopApp) add("speaker", "monitor-speaker", "Speaker window", () => this.plugin.openSpeaker(), true);
+		const time = bar.createSpan({ cls: "np-tool np-time" });
+		const tick = () => time.setText(clock(Date.now() - this.started));
+		tick();
+		const timer = window.setInterval(tick, 1000);
+		this.undo.push(() => window.clearInterval(timer));
+		add("close", "x", "End", () => this.close());
+	}
+
+	private changed() {
+		const d = this.deck, n = d.slides.length;
+		if (!n) { this.notes.setText(""); this.count.setText("0 / 0"); return; }
+		this.count.setText(`${d.index + 1} / ${n}`);
+		this.progress.style.width = `${((d.index + 1) / n) * 100}%`;
+		this.notes.setText(d.slides[d.index].notes || "No notes on this slide.");
+		this.pen.show(d.index);
+		this.plugin.showChanged();
+	}
+
+	/** Shows the controls and the cursor for a moment. */
+	private wake() {
+		this.root.addClass("is-awake");
+		window.clearTimeout(this.idle);
+		this.idle = window.setTimeout(() => this.root.removeClass("is-awake"), IDLE_MS);
+	}
+
+	private pointer() {
+		const root = this.root;
+		let down: { x: number; y: number; free: boolean } | null = null;
+		root.addEventListener("pointermove", (e) => {
+			if (e.pointerType === "mouse") this.wake();
+			this.dot.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+		});
+		root.addEventListener("pointerdown", (e) => {
+			const t = e.target as HTMLElement;
+			this.dot.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+			down = e.button === 0 && e.isPrimary && !this.pen.on ? { x: e.clientX, y: e.clientY, free: !t.closest(INTERACTIVE) } : null;
+		});
+		root.addEventListener("pointercancel", () => { down = null; });
+		root.addEventListener("pointerup", (e) => {
+			const from = down;
+			down = null;
+			if (!from || this.overview) return;
+			const dx = e.clientX - from.x, dy = e.clientY - from.y, touch = e.pointerType !== "mouse";
+			if (touch && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (dx < 0) this.forward(); else this.deck.prev(); return; }
+			if (!from.free || Math.hypot(dx, dy) > 10 || root.hasClass("is-dot")) return;
+			if (touch) this.wake();
+			if (e.clientX < root.clientWidth * 0.25) this.deck.prev(); else this.forward();
+		});
+		root.addEventListener("click", (e) => {
+			const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.internal-link");
+			if (!a) return;
+			e.preventDefault();
+			const link = a.getAttribute("data-href") || a.getAttribute("href") || "";
+			const here = /^#(.+)/.exec(link), i = here ? this.deck.slides.findIndex((s) => s.title.toLowerCase() === here[1].trim().toLowerCase()) : -1;
+			if (i >= 0) { this.deck.go(i); return; }
+			this.close();
+			void this.app.workspace.openLinkText(link, this.file.path, "tab");
+		});
+	}
+
+	private forward() {
+		if (!this.deck.next()) this.wake();
+	}
+
+	/** Also called by the speaker window, which gets the key presses when it has the focus. */
+	key(key: string, shift = false): boolean {
+		const d = this.deck;
+		if (this.overview && key !== "Escape" && key.toLowerCase() !== "o") return false;
+		switch (key.length === 1 ? key.toLowerCase() : key) {
+			case " ": if (shift) d.prev(); else this.forward(); break;
+			case "ArrowRight": case "ArrowDown": case "PageDown": case "Enter": this.forward(); break;
+			case "ArrowLeft": case "ArrowUp": case "PageUp": case "Backspace": d.prev(); break;
+			case "Home": d.go(0); break;
+			case "End": d.go(d.slides.length - 1); break;
+			case "o": this.toggleOverview(); break;
+			case "p": d.current?.togglePlay(); break;
+			case "n": this.toggleNotes(); break;
+			case "s": if (Platform.isDesktopApp) this.plugin.openSpeaker(); break;
+			case "d": this.togglePen(); break;
+			case "c": this.pen.clear(); break;
+			case "l": this.toggleDot(); break;
+			case "f": if (Platform.isDesktopApp) this.toggleFullscreen(); break;
+			case "b": case ".": this.root.toggleClass("is-blank", !this.root.hasClass("is-blank")); break;
+			case "Escape":
+				if (!this.overview && !this.pen.on) { this.close(); break; }
+				this.escaped = Date.now();
+				if (this.overview) this.toggleOverview(); else this.togglePen();
+				break;
+			default: return false;
+		}
+		return true;
+	}
+
+	private keys() {
+		const listen = (e: KeyboardEvent) => {
+			if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.("input, textarea, select")) return;
+			if (this.key(e.key, e.shiftKey)) { e.preventDefault(); e.stopPropagation(); }
+		};
+		// Before Obsidian sees them, so that its own hotkeys and the dialog's Escape stay out of the way.
+		window.addEventListener("keydown", listen, true);
+		this.undo.push(() => window.removeEventListener("keydown", listen, true));
+	}
+
+	private togglePen() {
+		this.pen.toggle();
+		this.root.toggleClass("is-pen", this.pen.on);
+		this.buttons.pen.toggleClass("is-on", this.pen.on);
+		if (this.pen.on && this.root.hasClass("is-dot")) this.toggleDot();
+	}
+	private toggleDot() {
+		const on = !this.root.hasClass("is-dot");
+		if (on && this.pen.on) this.togglePen();
+		this.root.toggleClass("is-dot", on);
+		this.buttons.dot.toggleClass("is-on", on);
+	}
+	private toggleNotes() {
+		const on = !this.root.hasClass("is-notes");
+		this.root.toggleClass("is-notes", on);
+		this.buttons.notes.toggleClass("is-on", on);
+	}
+
+	private toggleOverview() {
+		if (this.overview) { this.overview.remove(); this.overview = null; return; }
+		const o = this.overview = this.root.createDiv({ cls: "np-overview np-ui" });
+		this.deck.slides.forEach((s, i) => {
+			const b = o.createEl("button", { cls: i === this.deck.index ? "is-current" : "" });
+			b.createSpan({ cls: "np-overview-number", text: String(i + 1) });
+			b.createSpan({ text: s.title || "Untitled" });
+			b.addEventListener("click", () => { this.toggleOverview(); this.deck.go(i); });
+			if (i === this.deck.index) window.setTimeout(() => { b.scrollIntoView({ block: "center" }); b.focus(); }, 0);
+		});
+	}
+}
+
+export async function present(plugin: NotePresenterPlugin, file: TFile, line: number | null) {
+	if (plugin.show) return;
+	const note = await noteText(plugin, file);
+	if (!parseSlides(note).length) { new Notice("This note has no slides yet. Write something, and put --- between slides."); return; }
+	plugin.show = new Show(plugin, file, note, line);
+	plugin.show.open();
+}
+
+/** The note as it is in the editor, which can be a moment ahead of the file. */
+export async function noteText(plugin: NotePresenterPlugin, file: TFile): Promise<string> {
+	const ed = plugin.editorOf(file);
+	return ed ? ed.getValue() : plugin.app.vault.cachedRead(file);
+}
