@@ -149,7 +149,7 @@ export class PresenterSettingTab extends PluginSettingTab {
 		toggle("tools", "Presenter tools", "Adds the pen, pointer, notes and timer to the controls. Their keys always work.");
 		new Setting(el).setName("Apple Pencil").setDesc("Draw straight on a slide to show something. Other pens for touch screens work too. Fingers still change the slide.")
 			.addDropdown((d) => d.addOptions(PENCIL).setValue(s.pencil).onChange((v) => { s.pencil = v as Settings["pencil"]; save(); }));
-		new Setting(el).setName("Pencil fade time").setDesc("Seconds that each bit of a pencil line stays before it fades.")
+		new Setting(el).setName("Pencil fade time").setDesc("Seconds until each bit of a pencil line has faded.")
 			.addSlider((x) => x.setLimits(1, 20, 0.5).setValue(s.pencilTime).setDynamicTooltip().onChange((v) => { s.pencilTime = v; save(); }));
 		new Setting(el).setName("Footer").addText((t) => t.setPlaceholder("None").setValue(s.footer).onChange((v) => { s.footer = v; save(); }));
 

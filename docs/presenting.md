@@ -49,7 +49,7 @@ The pen draws on the slide. Each slide keeps its drawing until you close the pre
 
 ## Apple Pencil
 
-Draw straight on the slide to circle or underline something. There is nothing to turn on first. The ink goes away by itself, in the order you drew it: every bit of a line fades 4 seconds after you drew that bit. When the slide changes, all of it goes.
+Draw straight on the slide to circle or underline something. There is nothing to turn on first. The ink goes away by itself, in the order you drew it: every bit of a line stays for 4 seconds, and fades towards the end of them. When the slide changes, all of it goes.
 
 - **Fingers still work as usual.** Tap or swipe with a finger to change the slide. The pencil never does that.
 - **Rest your hand on the screen.** While you draw, it is ignored.

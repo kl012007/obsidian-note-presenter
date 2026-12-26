@@ -236,16 +236,19 @@
 .np-progress { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 4px; display: none; pointer-events: none; }
 .has-progress .np-progress { display: block; }
 .np-progress > div { height: 100%; width: 0; background: var(--interactive-accent); transition: width 0.3s; }
-.np-dot, .np-spot { position: absolute; z-index: 6; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ff2d46; box-shadow: 0 0 16px 5px rgba(255, 45, 70, 0.65); pointer-events: none; }
+.np-dot, .np-spot::before { position: absolute; z-index: 6; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ff2d46; box-shadow: 0 0 16px 5px rgba(255, 45, 70, 0.65); pointer-events: none; }
 .np-show:not(.is-dot) > .np-dot, .is-remote > .np-dot { display: none; }
-/* The remote's dot comes at once, and goes slowly. */
-.np-spot { opacity: 0; scale: 0.2; will-change: transform, opacity; transition: opacity 1.2s ease-in, scale 1.2s ease-in; }
-.is-remote > .np-spot { opacity: 1; scale: 1; transition-duration: 0.12s; }
+/* The remote's dot comes at once, and fades slowly where it is. */
+.np-spot { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; opacity: 0; will-change: transform, opacity; transition: opacity 1.4s ease-in-out; }
+.np-spot::before { content: ""; }
+.is-remote > .np-spot { opacity: 1; transition-duration: 0.12s; }
 .np-pen { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
 .np-pen.is-on { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .np-pen.is-empty { display: none; }
 .np-ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; display: none; }
-.np-ink.is-drawn { display: block; }
+/* A quarter of the size: see ink.ts. */
+.np-halo { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; display: none; transform: scale(4); transform-origin: 0 0; filter: blur(1.6px); opacity: 0.38; }
+.np-ink.is-drawn, .np-halo.is-drawn { display: block; }
 .np-show { -webkit-touch-callout: none; }
 .np-notes {
 	position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; max-height: 42%; overflow-y: auto; touch-action: pan-y; display: none; white-space: pre-wrap;
