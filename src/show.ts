@@ -7,7 +7,7 @@ import { Pen } from "./pen";
 import { LIGHT, Look, noteLook, readSlides } from "./settings";
 
 /** Taps on these do what they normally do. */
-const INTERACTIVE = "a, button, input, select, textarea, summary, video, audio, iframe, webview, .manim-live-stage.is-interactive, .callout.is-collapsible > .callout-title, .is-scrolling, .np-ui";
+const INTERACTIVE = "a, button, input, select, textarea, summary, [role=button], video, audio, iframe, webview, .manim-live-stage.is-interactive, .callout.is-collapsible > .callout-title, .is-scrolling, .np-ui";
 const IDLE_MS = 2500;
 
 export const clock = (ms: number) => { const s = Math.floor(ms / 1000), p = (n: number) => String(n).padStart(2, "0"); return `${s >= 3600 ? Math.floor(s / 3600) + ":" : ""}${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
@@ -286,7 +286,7 @@ export class Show extends Modal {
 		if (!this.root.hasClass("is-remote")) { this.showSpot(); return; }
 		this.showSpot();
 		const hit = document.elementFromPoint(this.spot.x * this.root.clientWidth, this.spot.y * this.root.clientHeight);
-		const e = hit && this.root.contains(hit) ? hit.closest<HTMLElement>("a, button, summary, video, .manim-live, input[type=checkbox], .callout.is-collapsible > .callout-title") : null;
+		const e = hit && this.root.contains(hit) ? hit.closest<HTMLElement>("a, button, [role=button], summary, video, .manim-live, input[type=checkbox], .callout.is-collapsible > .callout-title") : null;
 		if (e?.matches("video, .manim-live")) this.deck.current?.togglePlay(e);
 		else e?.click();
 	}

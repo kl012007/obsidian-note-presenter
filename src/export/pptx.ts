@@ -256,6 +256,33 @@ class Editable {
 		return o;
 	}
 
+	/** Text that floats to the right, like the answers of Napkin Math. It gets a box of its own. */
+	private floats = (e: Element) => this.css(e).float === "right" && !!e.textContent?.trim();
+
+	/** Adds those boxes, and returns the space that they leave for the other text, with the gap in between. */
+	private beside(e: HTMLElement, b: Box): { b: Box; gap: number } {
+		const all = Array.from(e.querySelectorAll<HTMLElement>("*")).filter(this.floats), list = all.filter((f) => !all.some((o) => o !== f && o.contains(f)));
+		if (!list.length) return { b, gap: Infinity };
+		let side = Infinity, gap = Infinity, end = 0;
+		for (const f of list) {
+			const box = boxOf(this.sheet, f), margin = parseFloat(this.css(f).marginLeft) || 0;
+			if (box.w < 1 || box.h < 1) continue;
+			this.frame(f, box);
+			this.text(f, box, margin);
+			side = Math.min(side, box.x - margin);
+			gap = Math.min(gap, margin);
+		}
+		// Other lines can be longer than the one with the widest answer.
+		const r = this.p.doc.createRange(), walk = this.p.doc.createTreeWalker(e, 4);
+		while (walk.nextNode()) {
+			if (list.some((f) => f.contains(walk.currentNode))) continue;
+			r.selectNodeContents(walk.currentNode);
+			const t = boxOf(this.sheet, r);
+			if (t.w) end = Math.max(end, t.x + t.w);
+		}
+		return { b: { ...b, w: Math.min(b.w, Math.max(side, end) - b.x) }, gap };
+	}
+
 	/** The text of an element, cut where the formatting changes. */
 	private runs(e: Element, skip = ""): Run[] {
 		const out: Run[] = [], pre = this.css(e).whiteSpace.startsWith("pre");
@@ -268,15 +295,15 @@ class Editable {
 				const lines = pre ? s.replace(/\n$/, "").split("\n") : [s.replace(/\s+/g, " ")];
 				lines.forEach((t, i) => {
 					if (i) soft = true;
-					if (!pre && (!out.length || soft)) t = t.replace(/^ /, "");
+					if (!pre && (!out.length || soft || / $/.test(out[out.length - 1].text || ""))) t = t.replace(/^ /, "");
 					if (!t && !pre) return;
 					out.push({ text: t, options: { ...this.style(n.parentElement!), ...(soft && out.length ? { softBreakBefore: true } : {}) } });
 					soft = false;
 				});
 			} else if (n instanceof Element || n.nodeType === 1) {
 				const x = n as HTMLElement;
-				if (skip && x.matches(skip)) return;
-				if (x.matches("br")) soft = true;
+				if ((skip && x.matches(skip)) || this.floats(x)) return;
+				if (x.matches("br")) { soft = true; const o = out[out.length - 1]; if (o && !pre) o.text = (o.text || "").replace(/ $/, ""); }
 				else if (x.matches("input[type=checkbox]")) out.push({ text: x.hasAttribute("checked") ? "☑ " : "☐ ", options: this.style(x.parentElement!) });
 				else x.childNodes.forEach(walk);
 			}
@@ -303,11 +330,11 @@ class Editable {
 		return { x: b.x + l, y: b.y + t, w: b.w - l - n(cs.paddingRight) - n(cs.borderRightWidth), h: b.h - t - n(cs.paddingBottom) - n(cs.borderBottomWidth) };
 	}
 
-	private text(e: HTMLElement, box: Box) {
-		const runs = this.runs(e), b = this.inner(e, box), align = this.align(e);
+	private text(e: HTMLElement, box: Box, room = 0) {
+		const runs = this.runs(e), { b, gap } = this.beside(e, this.inner(e, box)), align = this.align(e);
 		if (!runs.length) return;
 		// Fonts differ a little between computers. Extra width keeps a full line from wrapping.
-		const slack = Math.min(b.w * 0.06, this.p.w - b.x - b.w);
+		const slack = Math.min(Math.max(b.w * 0.06, room), gap, this.p.w - b.x - b.w);
 		const shift = align === "center" ? slack / 2 : align === "right" ? slack : 0;
 		this.slide.addText(runs, { ...at({ ...b, x: b.x - shift }, slack), ...this.name(e), margin: 0, align, valign: "top", lineSpacing: this.lineHeight(e), fit: "shrink", rtlMode: this.css(e).direction === "rtl" });
 	}
@@ -338,8 +365,9 @@ class Editable {
 		};
 		walk(e, 0);
 		void last;
+		const { b, gap } = this.beside(e, box);
 		if (!runs.length) return;
-		this.slide.addText(runs, { ...at(box, Math.min(box.w * 0.04, this.p.w - box.x - box.w)), ...this.name(e), margin: 0, valign: "top", align: this.align(e), fit: "shrink" });
+		this.slide.addText(runs, { ...at(b, Math.min(b.w * 0.04, gap, this.p.w - b.x - b.w)), ...this.name(e), margin: 0, valign: "top", align: this.align(e), fit: "shrink" });
 	}
 
 	private table(e: HTMLTableElement, box: Box) {
@@ -354,5 +382,6 @@ class Editable {
 		}));
 		const widths = Array.from(rows[0].cells).flatMap((c) => Array.from({ length: c.colSpan }, () => (c.getBoundingClientRect().width / c.colSpan) * IN));
 		this.slide.addTable(cells, { x: box.x * IN, y: box.y * IN, w: box.w * IN, colW: widths, rowH: rows.map((r) => r.getBoundingClientRect().height * IN) });
+		this.beside(e, box);
 	}
 }

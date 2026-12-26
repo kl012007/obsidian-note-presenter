@@ -36,6 +36,7 @@
 	--code-background: var(--np-fill); --code-normal: var(--np-fg); --table-border-color: var(--np-line); --table-header-color: var(--np-fg); --table-text-color: var(--np-fg);
 	--hr-color: var(--np-line); --blockquote-border-color: var(--np-accent); --blockquote-color: var(--np-fg);
 	--list-marker-color: var(--np-accent); --checkbox-color: var(--np-accent);
+	--text-accent: var(--np-accent); --text-accent-hover: var(--np-accent); --font-text: var(--np-font); --font-ui-smaller: 0.75em;
 	position: absolute; inset: 0; box-sizing: border-box; padding: var(--np-pad); overflow: hidden;
 	display: flex; flex-direction: column; justify-content: center; gap: var(--np-gap);
 	font-family: var(--np-font); font-size: calc(var(--np-size) * var(--np-k, 1)); line-height: 1.42; color: var(--np-fg); text-align: start;
