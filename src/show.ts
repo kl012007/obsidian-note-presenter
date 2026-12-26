@@ -49,8 +49,8 @@ export class Show extends Modal {
 		this.deck = new Deck(this.app, host, this.file.path, { manim: this.plugin.settings.autoplayManim, onChange: () => this.changed() });
 		this.pen = new Pen(this.deck);
 		this.ink = new Ink(root, () => {
-			const { pencil } = this.plugin.settings;
-			return pencil === "off" || this.overview || this.pen.on || root.hasClass("is-dot") ? 0 : pencil === "slide" ? Infinity : +pencil;
+			const { pencil, pencilTime } = this.plugin.settings;
+			return pencil === "off" || this.overview || this.pen.on || root.hasClass("is-dot") ? 0 : pencil === "slide" ? Infinity : pencilTime;
 		});
 		this.dot = root.createDiv({ cls: "np-dot" });
 		this.progress = root.createDiv({ cls: "np-progress" }).createDiv();

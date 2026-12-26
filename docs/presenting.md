@@ -49,7 +49,7 @@ The pen draws on the slide. Each slide keeps its drawing until you close the pre
 
 ## Apple Pencil
 
-Draw straight on the slide to circle or underline something. There is nothing to turn on first. The ink goes away by itself, 4 seconds after you lift the pencil, or as soon as the slide changes.
+Draw straight on the slide to circle or underline something. There is nothing to turn on first. The ink goes away by itself, in the order you drew it: every bit of a line fades 4 seconds after you drew that bit. When the slide changes, all of it goes.
 
 - **Fingers still work as usual.** Tap or swipe with a finger to change the slide. The pencil never does that.
 - **Rest your hand on the screen.** While you draw, it is ignored.
@@ -59,7 +59,7 @@ Draw straight on the slide to circle or underline something. There is nothing to
 
 To keep a drawing until the end, turn on the pen first (D, or the pen button). While the pointer is on, the pencil moves the pointer.
 
-In the settings, **Apple Pencil** sets how long the ink stays: 2, 4 or 8 seconds, until the next slide, or no drawing at all. Other pens that the device knows as a pen, such as an S Pen or a Surface Pen, work the same way.
+In the settings, **Pencil fade time** sets the seconds, from 1 to 20. **Apple Pencil** lets the ink stay until the next slide instead, or turns drawing off. Other pens that the device knows as a pen, such as an S Pen or a Surface Pen, work the same way.
 
 ## Speaker window
 

@@ -6,8 +6,8 @@ export const THEMES = { auto: "My Obsidian theme", light: "Light", dark: "Dark",
 export const LIGHT: string[] = ["light", "paper"];
 export const TRANSITIONS = { none: "None", fade: "Fade", slide: "Slide", zoom: "Zoom", flip: "Flip", morph: "Morph" };
 export const RATIOS = { auto: "Fit the screen", "16:9": "16:9", "16:10": "16:10", "4:3": "4:3", "1:1": "1:1", "9:16": "9:16" };
-/** What a pencil draws during a presentation, by how many seconds it stays. */
-export const PENCIL = { off: "Doesn’t draw", "2": "Fades after 2 seconds", "4": "Fades after 4 seconds", "8": "Fades after 8 seconds", slide: "Stays until the next slide" };
+/** What a pencil does during a presentation. */
+export const PENCIL = { fade: "Draws, and fades", slide: "Draws, and stays until the next slide", off: "Doesn’t draw" } as const;
 export const FORMATS = { pptx: "PowerPoint", pdf: "PDF", html: "Web page", png: "Images" };
 export const MANIM_EXPORT = { picture: "Last picture", video: "Video", none: "Leave out" };
 
@@ -50,17 +50,24 @@ export interface Settings extends Look {
 	/** Not part of Look on purpose: a note must not be able to run its own code. */
 	autoplayManim: boolean;
 	pencil: keyof typeof PENCIL;
+	/** Seconds that each bit of what the pencil draws stays. */
+	pencilTime: number;
 	folder: string;
 	waitSeconds: number;
 	export: ExportOptions;
 }
 
 export const DEFAULTS: Settings = {
-	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, time: 1.2, spotlight: false, autoplayManim: false, pencil: "4", folder: "Exports", waitSeconds: 60,
+	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, time: 1.2, spotlight: false, autoplayManim: false, pencil: "fade", pencilTime: 4, folder: "Exports", waitSeconds: 60,
 	export: { format: "pptx", editable: true, handout: false, manim: "picture", scale: 1.5 },
 };
 
-export const loadSettings = (data: Partial<Settings> | null): Settings => ({ ...DEFAULTS, ...data, export: { ...DEFAULTS.export, ...data?.export } });
+export function loadSettings(data: Partial<Settings> | null): Settings {
+	const s: Settings = { ...DEFAULTS, ...data, export: { ...DEFAULTS.export, ...data?.export } };
+	// 2.1.0 kept the seconds in here.
+	if (+s.pencil > 0) { s.pencilTime = +s.pencil; s.pencil = "fade"; }
+	return s;
+}
 
 const isTrue = (v: unknown) => v === true || /^(true|yes|on|1)$/i.test(String(v));
 
@@ -142,6 +149,8 @@ export class PresenterSettingTab extends PluginSettingTab {
 		toggle("tools", "Presenter tools", "Adds the pen, pointer, notes and timer to the controls. Their keys always work.");
 		new Setting(el).setName("Apple Pencil").setDesc("Draw straight on a slide to show something. Other pens for touch screens work too. Fingers still change the slide.")
 			.addDropdown((d) => d.addOptions(PENCIL).setValue(s.pencil).onChange((v) => { s.pencil = v as Settings["pencil"]; save(); }));
+		new Setting(el).setName("Pencil fade time").setDesc("Seconds that each bit of a pencil line stays before it fades.")
+			.addSlider((x) => x.setLimits(1, 20, 0.5).setValue(s.pencilTime).setDynamicTooltip().onChange((v) => { s.pencilTime = v; save(); }));
 		new Setting(el).setName("Footer").addText((t) => t.setPlaceholder("None").setValue(s.footer).onChange((v) => { s.footer = v; save(); }));
 
 		new Setting(el).setName("Video and Manim").setHeading();
