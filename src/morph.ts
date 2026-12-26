@@ -1,5 +1,6 @@
 /**
  * Moves everything that two slides share from its old place to its new one, and fades the rest.
+ * Pictures and shapes with a place of their own also turn and change colour on the way, as in PowerPoint.
  * Text is matched word by word and formulas sign by sign, so a title can shrink into a corner and an equation can grow.
  *
  * This has to be one function that uses nothing from outside, because exported web pages get it as text.
@@ -40,7 +41,9 @@ export function morph(a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => v
 	if (!inA || !inB || !bgA || !bgB || win.matchMedia("(prefers-reduced-motion: reduce)").matches) { end(); return end; }
 
 	// Neither slide has a layer of its own, so their parts can be stacked in between each other.
-	[bgA, bgB, inA, inB].forEach((e, i) => style(e, "z-index", String(i === 3 ? 4 : i === 2 ? 3 : i)));
+	[bgA, bgB, inA, inB].forEach((e, i) => style(e, "z-index", String([0, 1, 5, 6][i])));
+	const layers = (s: HTMLElement) => Array.from(s.querySelectorAll<HTMLElement>(":scope > .np-figs"));
+	for (const [s, z] of [[a, 2], [b, 3]] as const) layers(s).forEach((e) => style(e, "z-index", String(e.matches(".is-front") ? z + 5 : z)));
 	for (const c of [inA, inB]) [c, ...Array.from(c.querySelectorAll<HTMLElement>("*"))].forEach((e) => { if (!e.matches(".is-scrolling") && !e.closest(`${MEDIA}, mjx-container`) && css(e).overflow !== "visible") style(e, "overflow", "visible"); });
 
 	const nameOf = (e: Element) => e.closest<HTMLElement>("[data-np-id]")?.dataset.npId || "";
@@ -214,15 +217,14 @@ export function morph(a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => v
 	for (const m of B.media) if (picsB.has(m)) appear(m.el, order++);
 
 	// The boxes behind code and callouts grow on their own, or their text would be stretched.
-	const boxed = new Set<Element>();
+	const boxed = new Set<Element>(), px = (v: number) => v + "px";
 	B.boxes.forEach((e) => {
 		const kind = e.matches("pre") ? "pre" : ".callout", nth = B.boxes.filter((x) => x.matches(kind)).indexOf(e), old = A.boxes.filter((x) => x.matches(kind))[nth];
 		if (!old) return;
 		const p = measure(old, a), q = measure(e, b), c = css(e), d = css(old), box = b.ownerDocument.createElement("div");
-		box.style.cssText = `position:absolute;z-index:2;pointer-events:none;border-radius:${c.borderTopLeftRadius}`;
+		box.style.cssText = `position:absolute;z-index:4;pointer-events:none;border-radius:${c.borderTopLeftRadius}`;
 		b.append(box);
 		undo.push(() => box.remove());
-		const px = (v: number) => v + "px";
 		run(box, { left: [px(p.x - p.w / 2), px(q.x - q.w / 2)], top: [px(p.y - p.h / 2), px(q.y - q.h / 2)], width: [px(p.w), px(q.w)], height: [px(p.h), px(q.h)], backgroundColor: [d.backgroundColor, c.backgroundColor] });
 		run(old, { backgroundColor: ["transparent", "transparent"] });
 		run(e, { backgroundColor: ["transparent", "transparent"] });
@@ -231,7 +233,7 @@ export function morph(a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => v
 	// Lines and fills of tables, quotes and so on fade in without their text.
 	const clear = (v: string) => v === "transparent" || /[,/]\s*0\)$/.test(v);
 	inB.querySelectorAll<HTMLElement>("*").forEach((e) => {
-		if (e.closest(`${MEDIA}, mjx-container, .np-hidden`) || e.closest(".np-words")) return;
+		if (e.closest(`${MEDIA}, mjx-container, .np-hidden`) || e.closest(".np-words, .np-stat")) return;
 		const c = css(e), f: PropertyIndexedKeyframes = {};
 		if (!boxed.has(e) && !clear(c.backgroundColor)) f.backgroundColor = ["transparent", c.backgroundColor];
 		if (c.backgroundImage !== "none") f.backgroundImage = ["none", c.backgroundImage];
@@ -240,12 +242,74 @@ export function morph(a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => v
 		if (e.matches("li")) run(e, { color: ["transparent", win.getComputedStyle(e, "::marker").color] }, 0.35, 0.9, "ease-out", "::marker");
 	});
 
+	const bars = (s: HTMLElement) => Array.from(s.querySelectorAll<HTMLElement>(".np-stat")).filter((e) => !e.closest(".np-hidden")), barsA = bars(inA);
+	bars(inB).forEach((e, i) => {
+		const old = barsA[i], fill = e.firstElementChild as HTMLElement;
+		if (!old) { run(e, { opacity: [0, 1] }, 0.4, 0.8, "ease-out"); run(fill, { width: ["0%", fill.style.width] }, 0.4, 1); return; }
+		const p = measure(old, a), q = measure(e, b);
+		hide(old);
+		run(e, { transform: [place(q, p.x, p.y, p.w / (q.w || 1), p.h / (q.h || 1)), "none"] });
+		run(fill, { width: [(old.firstElementChild as HTMLElement).style.width, fill.style.width] });
+	});
+
+	// Pictures and shapes with a place of their own.
+	type Fig = { el: HTMLElement; key: string; shape: boolean; slot: number; box: Box; tint: HTMLElement | null; src: string };
+	const figs = (s: HTMLElement) => layers(s).flatMap((l) => Array.from(l.children) as HTMLElement[]).map((el): Fig => ({
+		el, key: el.dataset.fig || "", shape: !el.matches(".is-img"), slot: +(el.dataset.slot || 0), tint: el.querySelector<HTMLElement>(".np-tint"), src: el.firstElementChild?.getAttribute("src") || "",
+		box: { x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2, w: el.offsetWidth, h: el.offsetHeight },
+	}));
+	const figsA = figs(a), turn = (e: HTMLElement) => css(e).rotate.replace("none", "0deg") || "0deg", see = (e: HTMLElement) => css(e).opacity;
+	/** Leaves or comes in over the nearest edge, or grows in place if it is in the middle. */
+	const outside = (f: Fig): Keyframe => {
+		const W = b.offsetWidth, H = b.offsetHeight, { x, y, w, h } = f.box, way = [x + w / 2, W - x + w / 2, y + h / 2, H - y + h / 2], min = Math.min(...way), i = way.indexOf(min);
+		if (f.shape && w >= W * 0.98 && h >= H * 0.98) return { opacity: 0 };
+		if (min > 0.45 * (i < 2 ? W : H) + (i < 2 ? w : h) / 2) return { opacity: 0, scale: "0.6" };
+		return { translate: [`${-min}px 0px`, `${min}px 0px`, `0px ${-min}px`, `0px ${min}px`][i] };
+	};
+	const still = (f: Fig): Keyframe => ({ opacity: see(f.el), scale: "1", translate: "0px 0px" });
+	for (const f of figs(b)) {
+		// The same picture, or else the same name.
+		const n = figsA.findIndex((x) => x.key === f.key && x.shape === f.shape), old = n < 0 ? null : figsA.splice(n, 1)[0];
+		// A small picture that goes round from one end of the row to the other leaves on one side and comes in on the other.
+		if (old && old.slot * f.slot < 0) {
+			const off = (e: Fig) => ({ opacity: 0, translate: `${Math.sign(e.slot) * e.box.w * 2}px 0px` });
+			run(old.el, [still(old), off(old)], 0, 0.6);
+			run(f.el, [off(f), still(f)], 0.4, 1);
+			continue;
+		}
+		if (!old) { run(f.el, [{ ...still(f), ...outside(f) }, still(f)], 0.1, 1, "cubic-bezier(0.2, 0.7, 0.1, 1)"); continue; }
+		if (f.shape) {
+			const p = old.box, q = f.box, c = css(old.el), d = css(f.el);
+			run(f.el, { left: [px(p.x - p.w / 2), px(q.x - q.w / 2)], top: [px(p.y - p.h / 2), px(q.y - q.h / 2)], width: [px(p.w), px(q.w)], height: [px(p.h), px(q.h)], borderRadius: [c.borderRadius, d.borderRadius], backgroundColor: [c.backgroundColor, d.backgroundColor], opacity: [c.opacity, d.opacity], rotate: [turn(old.el), turn(f.el)] });
+			hide(old.el);
+			continue;
+		}
+		// A picture that is mirrored on one of the two slides turns over on the way.
+		const o = old.box, to = f.box, turned = old.el.matches(".is-flipped") === f.el.matches(".is-flipped") ? 1 : -1;
+		run(f.el, { translate: [`${o.x - to.x}px ${o.y - to.y}px`, "0px 0px"], scale: [`${turned * o.w / (to.w || 1)} ${o.h / (to.h || 1)}`, "1 1"], rotate: [turn(old.el), turn(f.el)] });
+		// A shadow is scaled with its picture, so it starts out smaller or larger to look the same.
+		run(f.el, { filter: [css(old.el).filter.replace(/(-?[\d.]+)px/g, (_, v) => px((v * f.box.w) / (old.box.w || 1))), css(f.el).filter] });
+		run(f.el, { opacity: [see(old.el), see(f.el)] });
+		hide(old.el);
+		if (old.src === f.src && !!old.tint === !!f.tint) { if (f.tint) run(f.tint, { opacity: [see(old.tint!), see(f.tint)] }); continue; }
+		// Another picture or colour: a copy of the old one travels along and fades.
+		const now = Array.from(f.el.children);
+		if (old.src !== f.src) now.forEach((e) => run(e, { opacity: ["0", css(e).opacity] }, 0.1, 0.7));
+		for (const e of Array.from(old.el.children)) {
+			const copy = f.el.appendChild(e.cloneNode(true) as HTMLElement);
+			copy.style.objectFit = "contain";
+			undo.push(() => copy.remove());
+			run(copy, { opacity: [css(e).opacity, "0"] }, 0.2, 0.8);
+		}
+	}
+	for (const f of figsA) run(f.el, [still(f), { ...still(f), ...outside(f) }], 0, 0.9, "cubic-bezier(0.6, 0, 0.8, 0.3)");
+
 	const look = (s: HTMLElement, bg: HTMLElement) => { const c = css(bg), d = win.getComputedStyle(bg, "::before"); return [c.backgroundColor, c.backgroundImage, d.content, d.backgroundImage, bg.innerHTML].join(); };
 	if (look(a, bgA) !== look(b, bgB)) run(bgB, { opacity: [0, 1] }, 0, 0.9, "ease-in-out");
 	for (const cls of ["np-footer", "np-number"]) {
 		const x = part(a, cls), y = part(b, cls);
-		if (x) { style(x, "z-index", "3"); if (y && x.textContent === y.textContent) hide(x); else run(x, { opacity: [1, 0] }, 0, 0.4); }
-		if (y) { style(y, "z-index", "4"); if (!x || x.textContent !== y.textContent) run(y, { opacity: [0, 1] }, 0.4, 1); }
+		if (x) { style(x, "z-index", "5"); if (y && x.textContent === y.textContent) hide(x); else run(x, { opacity: [1, 0] }, 0, 0.4); }
+		if (y) { style(y, "z-index", "6"); if (!x || x.textContent !== y.textContent) run(y, { opacity: [0, 1] }, 0.4, 1); }
 	}
 	return end;
 }

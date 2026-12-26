@@ -1,4 +1,6 @@
-import { App, Component, MarkdownRenderer, TFile } from "obsidian";
+import { App, Component, MarkdownRenderer } from "obsidian";
+import { Figures, isOff, statBars } from "./figures";
+import { isVideo, resolveMedia } from "./media";
 import { Slide, arrange } from "./parse";
 import { Look, slideLook } from "./settings";
 import { mimeFor } from "./util";
@@ -13,18 +15,8 @@ const TEXTUAL = "ul, ol, table, pre, blockquote, .callout, .math-block, mjx-cont
 /** Obsidian notes are about 700 px wide and slides 1280, so a width set for the note is scaled to match. */
 const NOTE_TO_SLIDE = 1.6;
 
-const VIDEO_URL = /\.(mp4|m4v|webm|mov|ogv)(?:[?#]|$)/i;
-export const isVideo = (s: string) => VIDEO_URL.test(s);
 export const youtubeId = (url: string) => (/youtu/.test(url) && /(?:[?&]v=|\/embed\/|\/shorts\/|youtu\.be\/)([\w-]{11})/.exec(url)?.[1]) || "";
 export const vimeoId = (url: string) => /^https?:\/\/(?:www\.|player\.)?vimeo\.com\/(?:video\/)?(\d+)/.exec(url)?.[1] || "";
-
-/** Turns [[file]], a path or a URL into something that can be shown. */
-export function resolveMedia(app: App, link: string, from: string): string {
-	const path = link.replace(/^!?\[\[|\]\]$/g, "").split("|")[0].trim();
-	if (/^(https?|data|app|capacitor|file):/i.test(path)) return path;
-	const f = app.metadataCache.getFirstLinkpathDest(path, from);
-	return f instanceof TFile ? app.vault.getResourcePath(f) : "";
-}
 
 export class SlideView extends Component {
 	readonly el: HTMLElement;
@@ -35,6 +27,7 @@ export class SlideView extends Component {
 	private wanted = 0;
 	active = false;
 	private content: HTMLElement;
+	private figures: Figures | null = null;
 	private cols: HTMLElement[] = [];
 	private refit = 0;
 	private size = { w: 0, h: 0 };
@@ -47,7 +40,9 @@ export class SlideView extends Component {
 		if (typeof props.class === "string") this.el.addClasses(props.class.split(/[\s,.]+/).filter(Boolean));
 		this.el.toggleClass("np-motion", this.look.motion);
 		this.background();
+		if (slide.figures.length || slide.select) this.figures = new Figures(app, this.el, slide, path);
 		this.content = this.el.createDiv({ cls: "np-content markdown-rendered" });
+		this.figures?.finish();
 		if (this.look.footer) this.el.createDiv({ cls: "np-footer", text: this.look.footer });
 		if (this.look.numbers) this.el.createDiv({ cls: "np-number", text: String(index + 1) });
 		this.ready = this.render();
@@ -74,7 +69,8 @@ export class SlideView extends Component {
 	private async render() {
 		// Rendered while detached and added in one step: TikZJax loses diagrams that enter the page twice.
 		const layout = String(this.slide.props.layout || "auto");
-		const { head, cells, kind } = arrange(this.slide.md, layout === "auto");
+		const { select } = this.slide;
+		const { head, cells, kind } = select && select.pick >= 0 ? { head: "", cells: [select.before, select.after], kind: "select" } : arrange(this.slide.md, layout === "auto");
 		const draw = (md: string, to: HTMLElement) => md.trim() ? MarkdownRenderer.render(this.app, md, to, this.path, this) : Promise.resolve();
 		if (kind === "stack") await draw(cells[0], this.content);
 		else {
@@ -86,10 +82,14 @@ export class SlideView extends Component {
 		}
 		// Something that is a block by itself gets a box around it, so that the free space can be measured.
 		this.blocks().filter((b) => b.matches(DRAWN)).forEach((b) => { const box = createDiv(); b.replaceWith(box); box.appendChild(b); });
+		const { bars } = this.slide.props;
+		if ((bars || select) && !isOff(bars)) statBars(this.content, bars);
 		this.names();
 		this.captions();
 		this.findSteps();
 		this.parent.appendChild(this.el);
+		// Colours are only known from here on.
+		this.figures?.place();
 		this.prepare();
 		this.fit();
 		const again = () => this.fitSoon();
@@ -189,6 +189,7 @@ export class SlideView extends Component {
 	resize(w: number, h: number) {
 		if (this.size.w === w && this.size.h === h) return;
 		this.size = { w, h };
+		this.figures?.place(w, h);
 		if (this.el.isConnected) this.fit();
 	}
 
@@ -200,7 +201,7 @@ export class SlideView extends Component {
 		const free = media.filter((b) => !fixedWidth(b));
 		// Measure without the media, which would otherwise ask for its natural size.
 		media.forEach((b) => mediaIn(b).forEach((e) => { for (const p of ["width", "height"]) e.style.setProperty(p, "0px", "important"); }));
-		media.filter((b) => fixedWidth(b)).forEach((b) => size(b, c.clientWidth, c.clientHeight));
+		media.filter((b) => fixedWidth(b)).forEach((b) => { const pad = 2 * parseFloat(getComputedStyle(c).paddingTop); size(b, c.clientWidth - pad, c.clientHeight - pad); });
 		c.removeClass("is-scrolling");
 		c.addClass("is-measuring");
 		const wide = Array.from(c.querySelectorAll<HTMLElement>("table, mjx-container")).filter((e) => !e.parentElement?.closest("table, mjx-container"));
@@ -233,7 +234,7 @@ export class SlideView extends Component {
 
 	enter(manim: boolean) {
 		this.active = true;
-		this.el.querySelectorAll<HTMLVideoElement>(".np-bg video").forEach((v) => { v.play().catch(() => {}); });
+		this.el.querySelectorAll<HTMLVideoElement>(".np-bg video, .np-fig video").forEach((v) => { v.play().catch(() => {}); });
 		if (this.look.autoplay) play(this.content.querySelector("video"));
 		if (manim) this.manim().slice(0, 1).forEach((m) => { if (!isRunning(m)) manimButton(m)?.click(); });
 	}

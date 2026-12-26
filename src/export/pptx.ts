@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { Look } from "../settings";
-import { bufToBase64, Progress } from "../util";
+import { bufToBase64, Progress, rgbOf } from "../util";
 import { PageDoc } from "./page";
 import { Box, boxOf, canvasBytes, drawSheet, freeCanvas } from "./raster";
 import { Media } from "./snapshot";
@@ -15,14 +15,9 @@ const INLINE = "a, abbr, b, br, cite, code, del, em, i, input, ins, kbd, mark, q
 const PICTURES = "img, svg, canvas, mjx-container, .math";
 
 interface Color { hex: string; clear: number }
-const probe = createEl("canvas", { attr: { width: 1, height: 1 } }).getContext("2d", { willReadFrequently: true })!;
 /** Any CSS colour, including the newer notations, as PowerPoint wants it. */
 function color(css: string): Color {
-	probe.clearRect(0, 0, 1, 1);
-	probe.fillStyle = "#000";
-	probe.fillStyle = css;
-	probe.fillRect(0, 0, 1, 1);
-	const [r, g, b, a] = Array.from(probe.getImageData(0, 0, 1, 1).data);
+	const [r, g, b, a] = rgbOf(css);
 	return { hex: [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase(), clear: Math.round(100 - (a / 255) * 100) };
 }
 
@@ -40,7 +35,7 @@ function fontFace(family: string): string {
 
 const at = (b: Box, slack = 0) => ({ x: b.x * IN, y: b.y * IN, w: (b.w + slack) * IN, h: b.h * IN });
 
-export interface PptxInput { p: PageDoc; notes: string[]; media: Map<string, Media>; title: string; author: string; editable: boolean; scale: number; transitions: Look["transition"][] }
+export interface PptxInput { p: PageDoc; notes: string[]; media: Map<string, Media>; title: string; author: string; editable: boolean; scale: number; transitions: Pick<Look, "transition" | "time">[] }
 
 export async function makePptx({ p, notes, media, title, author, editable, scale, transitions }: PptxInput, progress: Progress, warn: (s: string) => void): Promise<Blob> {
 	const pptx = new PptxGenJS();
@@ -59,7 +54,7 @@ export async function makePptx({ p, notes, media, title, author, editable, scale
 		progress.check();
 		progress.set(`Making slide ${i + 1} of ${p.sheets.length}…`);
 		const slide = pptx.addSlide(), sheet = p.sheets[i];
-		if (editable) await new Editable(p, sheet, slide, media, draw, warn).build();
+		if (editable) await new Editable(p, sheet, slide, media, draw, warn, scale).build();
 		else {
 			slide.addImage({ data: await draw(sheet), x: 0, y: 0, w: p.w * IN, h: p.h * IN });
 			sheet.querySelectorAll<HTMLElement>("[data-np-media]").forEach((e) => addMedia(slide, sheet, e, media, warn));
@@ -88,20 +83,21 @@ const TRANSITION: Record<Look["transition"], string> = {
 };
 
 /** Adds the transitions. The library also repeats the paragraph settings before every run, which the file format does not allow. */
-async function tidy(data: ArrayBuffer, transitions: Look["transition"][]): Promise<Blob> {
+async function tidy(data: ArrayBuffer, transitions: PptxInput["transitions"]): Promise<Blob> {
 	const zip = await JSZip.loadAsync(data);
 	for (const f of zip.file(/^ppt\/slides\/slide\d+\.xml$/)) {
 		const xml = await f.async("string");
-		const effect = TRANSITION[transitions[Number(/(\d+)\.xml$/.exec(f.name)![1]) - 1] || "none"];
+		const { transition, time } = transitions[Number(/(\d+)\.xml$/.exec(f.name)![1]) - 1] || { transition: "none", time: 1 };
+		const effect = TRANSITION[transition].replace('dur="1200"', `dur="${Math.round(time * 1000)}"`);
 		zip.file(f.name, xml.replace(/(<\/a:r>|<a:br\/>)<a:pPr\b[^>]*?(?:\/>|>.*?<\/a:pPr>)/gs, "$1").replace("</p:clrMapOvr>", (s) => s + effect));
 	}
 	return zip.generateAsync({ type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
 }
 
 /** Adds a video that plays, or a picture that links to it. Returns false for an ordinary picture. */
-function addMedia(slide: Slide, sheet: HTMLElement, e: HTMLElement, media: Map<string, Media>, warn: (s: string) => void): boolean {
+function addMedia(slide: Slide, sheet: HTMLElement, e: HTMLElement, media: Map<string, Media>, warn: (s: string) => void, placed = false): boolean {
 	const m = media.get(e.dataset.npMedia || "");
-	if (!m || m.background) return false;
+	if (!m || (m.background && !placed)) return false;
 	const box = at(boxOf(sheet, e));
 	if (m.data && m.mime) {
 		const extn = ({ "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/ogg": "ogv" } as Record<string, string>)[m.mime] || "mp4";
@@ -115,7 +111,7 @@ type Draw = (sheet: HTMLElement, pick?: Element[], box?: Box) => Promise<string>
 
 /** Rebuilds a slide from text boxes, tables and pictures, each where the browser put it. */
 class Editable {
-	constructor(private p: PageDoc, private sheet: HTMLElement, private slide: Slide, private media: Map<string, Media>, private draw: Draw, private warn: (s: string) => void) {}
+	constructor(private p: PageDoc, private sheet: HTMLElement, private slide: Slide, private media: Map<string, Media>, private draw: Draw, private warn: (s: string) => void, private scale: number) {}
 
 	private css = (e: Element, pseudo?: string) => this.p.win.getComputedStyle(e, pseudo);
 
@@ -131,7 +127,9 @@ class Editable {
 	private name(e: Element): { objectName?: string } {
 		// The only formula or code on a slide most likely became the one on the next, even if it reads differently.
 		const kind = e.closest("pre") ? "code" : e.closest(".math-block, mjx-container[display=true]") ? "formula" : e.matches("svg") ? "diagram" : "";
-		const key = e.closest<HTMLElement>("[data-np-id]")?.dataset.npId || kind || (e.getAttribute("alt") || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
+		// The texts next to a character change, but they stay in their place.
+		const col = e.parentElement?.matches(".is-select > .np-col") ? e.parentElement : null, spot = col && `text ${Array.from(col.parentElement!.children).indexOf(col) + 1}.${Array.from(col.children).indexOf(e) + 1}`;
+		const key = spot || e.closest<HTMLElement>("[data-np-id]")?.dataset.npId || kind || (e.getAttribute("alt") || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
 		if (!key || this.names.has(key)) return {};
 		this.names.add(key);
 		return { objectName: `!!${key.replace(/[<>&"']/g, "")}` };
@@ -142,7 +140,35 @@ class Editable {
 		const plain = cs.backgroundImage === "none" && !bg.children.length && ["::before", "::after"].every((q) => /^(none|normal)$/.test(this.css(bg, q).content));
 		if (plain) this.slide.background = { color: color(cs.backgroundColor).hex };
 		else this.slide.addImage({ data: await this.draw(this.sheet, [bg]), x: 0, y: 0, w: this.p.w * IN, h: this.p.h * IN });
-		for (const e of Array.from(this.sheet.querySelectorAll<HTMLElement>(".np-content, .np-footer, .np-number"))) await this.add(e);
+		for (const e of Array.from(this.sheet.querySelectorAll<HTMLElement>(".np-fig, .np-content, .np-footer, .np-number"))) { if (e.matches(".np-fig")) await this.figure(e); else await this.add(e); }
+	}
+
+	/** A picture or shape with a place of its own. Its name lets PowerPoint move it to where it is on the next slide. */
+	private async figure(e: HTMLElement) {
+		const cs = this.css(e), box = { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight }, seen = parseFloat(cs.opacity);
+		if (!seen || box.w < 1 || box.h < 1) return;
+		const key = `!!${(e.dataset.fig || "").replace(/^np-cast /, "").replace(/[<>&"']/g, "")}`, objectName = this.names.has(key) ? undefined : key;
+		this.names.add(key);
+		const rotate = ((parseFloat(cs.rotate) || 0) % 360 + 360) % 360, radius = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(box.w, box.h) / 2);
+		const imgs = Array.from(e.querySelectorAll<HTMLImageElement>("img")), img = imgs.reverse().find((i) => +this.css(i).opacity > 0);
+		if (!img) {
+			if (!e.matches(".is-img") && cs.backgroundImage === "none") {
+				const fill = color(cs.backgroundColor);
+				this.slide.addShape(e.matches(".is-circle") ? "ellipse" : radius ? "roundRect" : "rect", { ...at(box), rotate, objectName, fill: { color: fill.hex, transparency: Math.round(100 - (100 - fill.clear) * seen) }, ...(radius && !e.matches(".is-circle") ? { rectRadius: radius * IN } : {}) });
+			} else await this.image(e);
+			return;
+		}
+		if (img.dataset.npMedia && addMedia(this.slide, this.sheet, e.firstElementChild as HTMLElement, this.media, this.warn, true)) return;
+		// Drawn again at the size that it has here, because PowerPoint can't read every kind of picture.
+		const nw = img.naturalWidth || 600, nh = img.naturalHeight || 600, cover = this.css(img).objectFit === "cover", k = Math.min(this.scale, Math.max(1, nw / box.w)) ;
+		const c = createEl("canvas", { attr: { width: Math.max(1, Math.round(box.w * k)), height: Math.max(1, Math.round(box.h * k)) } }), x = c.getContext("2d")!;
+		if (e.matches(".is-flipped")) { x.translate(c.width, 0); x.scale(-1, 1); }
+		if (radius) { x.beginPath(); x.roundRect(0, 0, c.width, c.height, radius * k); x.clip(); }
+		const f = cover ? Math.max(c.width / nw, c.height / nh) : 0, w = cover ? nw * f : c.width, h = cover ? nh * f : c.height;
+		x.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
+		const data = `data:image/png;base64,${bufToBase64(await canvasBytes(c, "image/png"))}`;
+		freeCanvas(c);
+		this.slide.addImage({ data, ...at(box), rotate, objectName, transparency: Math.round((1 - seen) * 100), altText: (e.dataset.fig || "").replace(/^np-cast /, "") || undefined, ...(cs.filter.includes("drop-shadow") ? { shadow: { type: "outer", color: "000000", opacity: 0.45, blur: 8, offset: 5, angle: 90 } } : {}) });
 	}
 
 	private async add(e: HTMLElement): Promise<void> {
@@ -176,7 +202,9 @@ class Editable {
 	private frame(e: HTMLElement, box: Box) {
 		const cs = this.css(e), fill = color(cs.backgroundColor), w = parseFloat(cs.borderLeftWidth) || 0;
 		const radius = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, box.h / 2);
-		if (fill.clear < 100) this.slide.addShape(radius ? "roundRect" : "rect", { ...at(box), fill: { color: fill.hex, transparency: fill.clear }, ...(radius ? { rectRadius: radius * IN } : {}) });
+		const stat = e.closest(".np-stat"), name = stat ? { objectName: `!!bar ${Array.from(this.sheet.querySelectorAll(".np-stat")).indexOf(stat)}${stat === e ? "" : " fill"}` } : {};
+		if (stat === e) { this.slide.addShape("rect", { ...at(box), ...name, line: { color: color(cs.borderTopColor).hex, width: w * PT } }); return; }
+		if (fill.clear < 100 && box.w >= 1) this.slide.addShape(radius ? "roundRect" : "rect", { ...at(box), ...name, fill: { color: fill.hex, transparency: fill.clear }, ...(radius ? { rectRadius: radius * IN } : {}) });
 		if (w >= 1 && cs.borderLeftStyle !== "none" && !parseFloat(cs.borderRightWidth)) this.slide.addShape("rect", { ...at({ ...box, w }), fill: { color: color(cs.borderLeftColor).hex } });
 	}
 
@@ -252,7 +280,7 @@ class Editable {
 		this.slide.addText(runs, { ...at({ ...b, x: b.x - shift }, slack), ...this.name(e), margin: 0, align, valign: "top", lineSpacing: this.lineHeight(e), fit: "shrink", rtlMode: this.css(e).direction === "rtl" });
 	}
 
-	private simpleList = (e: HTMLElement) => !e.querySelector(PICTURES + ", pre, table, blockquote, .callout, video") && e.offsetHeight > 0;
+	private simpleList = (e: HTMLElement) => !e.querySelector(PICTURES + ", pre, table, blockquote, .callout, video, .np-stat") && e.offsetHeight > 0;
 
 	private list(e: HTMLElement, box: Box) {
 		const runs: Run[] = [];

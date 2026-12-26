@@ -42,7 +42,11 @@ What moves:
 | Pictures and videos | The same file |
 | Mermaid flowcharts | Boxes with the same text |
 | Other diagrams and Manim scenes | One on each slide: the old one turns into the new one |
+| Placed pictures and shapes | The same file, the same kind of shape, or the same `id` |
+| Bars | In order |
 | Backgrounds | One blends into the other |
+
+To choose where pictures are and let them fly, see [Movement](movement.md).
 
 ### Tie two things together
 

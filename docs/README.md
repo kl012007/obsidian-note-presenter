@@ -5,6 +5,7 @@
 | [Writing slides](slides.md) | New slides, columns, automatic layouts, captions, notes, speech mode |
 | [Themes and backgrounds](themes.md) | The themes, gradients, colours, pictures and videos behind a slide |
 | [Motion and transitions](motion.md) | Morph, the other transitions, motion, lists one item at a time |
+| [Movement](movement.md) | Character select, and pictures and shapes that fly to a new place |
 | [Video, Manim and diagrams](media.md) | Video files, YouTube, Vimeo, Manim Live, TikZ, Mermaid |
 | [Presenting](presenting.md) | Touch, keys, pen, pointer, notes, speaker window, preview |
 | [Export](export.md) | PowerPoint, PDF, web page, images |

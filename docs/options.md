@@ -14,6 +14,7 @@ An option without a value is on: `%% slide motion %%`. Put `=false` behind it to
 | --- | --- | --- | --- | --- |
 | [Theme](themes.md) | `slide-theme` | `theme` | `auto` `light` `dark` `paper` `chalk` `aurora` `neon` `poster` | `auto` |
 | [Transition](motion.md#transitions) | `slide-transition` | `transition` | `none` `fade` `slide` `zoom` `flip` `morph` | `fade` |
+| [Morph time](movement.md#speed) | `slide-time` | `time` | Seconds | `1.2` |
 | [Slide shape](themes.md#slide-shape) | `slide-ratio` | | `auto` `"16:9"` `"16:10"` `"4:3"` `"1:1"` `"9:16"` | `auto` |
 | [Vertical position](slides.md#automatic-layouts) | `slide-align` | `align` | `center` `top` | `center` |
 | [Motion](motion.md#motion) | `slide-motion` | `motion` | on, off | off |
@@ -31,15 +32,25 @@ An option without a value is on: `%% slide motion %%`. Put `=false` behind it to
 | [Play videos when their slide opens](media.md#video) | `slide-autoplay` | `autoplay` | on, off | off |
 | [Play Manim scenes when their slide opens](media.md#manim) | | | on, off | off |
 
-## Only on a slide
+## Slides
+
+These have no setting. `bg`, `dim`, `layout`, `band`, `tint`, `bars` and `class` also work for a whole note, such as `slide-bg: teal`.
 
 | Option | Values |
 | --- | --- |
 | [`bg`](themes.md#backgrounds) | A colour, gradient, picture or video |
 | [`dim`](themes.md#backgrounds) | `0` to `1`, for a picture or video in `bg` |
-| [`layout`](slides.md#automatic-layouts) | `auto` `stack` `cover` `section` `center` |
+| [`layout`](slides.md#automatic-layouts) | `auto` `stack` `cover` `section` `center` `select` |
+| [`band`](movement.md#character-select) | A colour, or `none` |
+| [`tint`](movement.md#character-select) | A colour, or `none` |
+| [`group`](movement.md#character-select) | A name |
+| [`bars`](movement.md#bars) | On, or a colour |
 | [`invert`](themes.md#invert) | Dark in a light talk, or light in a dark one |
 | [`class`](slides.md#your-own-css) | A CSS class |
+
+## On a picture or shape
+
+`x` `y` `w` `h` `rotate` `opacity` `round` `front` `id` `flip` `shadow` `tint` `fit` `color`, explained in [Movement](movement.md#put-a-picture-anywhere).
 
 ## Export
 

@@ -3,7 +3,7 @@ import { Deck } from "./deck";
 import type NotePresenterPlugin from "./main";
 import { parseSlides } from "./parse";
 import { Pen } from "./pen";
-import { LIGHT, Look, noteLook } from "./settings";
+import { LIGHT, Look, noteLook, readSlides } from "./settings";
 
 /** Taps on these do what they normally do. */
 const INTERACTIVE = "a, button, input, select, textarea, summary, video, audio, iframe, webview, .manim-live-stage.is-interactive, .callout.is-collapsible > .callout-title, .is-scrolling, .np-ui";
@@ -75,7 +75,7 @@ export class Show extends Modal {
 
 	private update(note: string) {
 		this.lookNow = noteLook(this.plugin.settings, note);
-		this.deck.set(parseSlides(note, this.lookNow.speech), this.lookNow);
+		this.deck.set(readSlides(note, this.lookNow), this.lookNow);
 	}
 
 	private look() {

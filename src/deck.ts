@@ -6,7 +6,6 @@ import { SlideView } from "./slide";
 
 /** Slides that stay loaded on each side of the current one. */
 const KEEP = 2;
-const MORPH_MS = 900;
 
 /** The size of a slide in its own pixels. The short side is always 720, so text has the same size in any shape. */
 export function slideSize(ratio: string, w = 16, h = 9): { w: number; h: number } {
@@ -43,7 +42,7 @@ export class Deck extends Component {
 		this.endMorph?.();
 		const step = this.current?.step ?? 0;
 		const same = this.look && JSON.stringify(look) === JSON.stringify(this.look);
-		const key = (s?: Slide) => s && s.md + "\0" + JSON.stringify(s.props);
+		const key = (s?: Slide) => s && JSON.stringify([s.md, s.props, s.figures, s.select]);
 		for (const [i, v] of this.views) if (!same || key(slides[i]) !== key(v.slide)) this.drop(i);
 		this.slides = slides;
 		this.look = look;
@@ -88,7 +87,7 @@ export class Deck extends Component {
 				before.el.removeClass("is-active");
 			}
 			// The slide that comes in decides. On the way back it is the one that leaves, so that it plays in reverse.
-			const wish = instant || !before ? "none" : (back ? before : next).look.transition;
+			const { transition, time } = (back && before ? before : next).look, wish = instant || !before ? "none" : transition;
 			// A slide that is still being rendered has nothing to move yet.
 			const morphs = wish === "morph" && next.el.isConnected && before!.el.isConnected;
 			this.host.dataset.transition = wish === "morph" && !morphs ? "fade" : wish;
@@ -97,7 +96,7 @@ export class Deck extends Component {
 			if (morphs) {
 				const old = before!.el;
 				old.addClass("np-out");
-				this.endMorph = morph(old, next.el, MORPH_MS, () => { this.endMorph = null; old.removeClass("np-out"); });
+				this.endMorph = morph(old, next.el, time * 1000, () => { this.endMorph = null; old.removeClass("np-out"); });
 			} else if (before && !instant) { this.animate(before.el, "np-out"); this.animate(next.el, "np-in"); }
 			next.enter(this.live.manim);
 		} else if (!next.el.hasClass("is-active")) { next.el.addClass("is-active"); next.enter(this.live.manim); }

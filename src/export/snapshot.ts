@@ -1,4 +1,5 @@
 import { App, TFile, requestUrl } from "obsidian";
+import { tintRange } from "../figures";
 import { vimeoId, youtubeId } from "../slide";
 import { Progress, bufToBase64, mimeFor, nextId, withTimeout } from "../util";
 import { Take } from "./manim";
@@ -64,7 +65,7 @@ export class Snapshots {
 			if (!copy.contains(to)) continue;
 			this.progress.check();
 			if (from.matches("audio")) { to.replaceWith(note("Audio")); this.warn("Audio can't be exported, so a placeholder was used."); continue; }
-			const background = !!from.closest(".np-bg");
+			const background = !!from.closest(".np-bg, .np-fig");
 			to.replaceWith(await this.video(from, background));
 		}
 
@@ -94,6 +95,15 @@ export class Snapshots {
 				this.warn(text);
 			}
 		}
+		for (const img of Array.from(copy.querySelectorAll<HTMLImageElement>(".np-tint"))) {
+			// An SVG filter does not work in every viewer, so the colour becomes part of the picture.
+			img.style.removeProperty("filter");
+			const src = img.getAttribute("src")!, key = `${img.dataset.npTint} ${src}`;
+			let p = this.cache.get(key);
+			if (!p) this.cache.set(key, (p = tinted(src, img.dataset.npTint!.split(",").map(Number))));
+			try { img.setAttribute("src", await p); } catch { img.remove(); }
+		}
+		copy.querySelectorAll(".np-defs").forEach((e) => e.remove());
 		for (const im of Array.from(copy.querySelectorAll("svg image"))) {
 			const attr = im.hasAttribute("href") ? "href" : "xlink:href", src = im.getAttribute(attr) || "";
 			if (!src || src.startsWith("data:")) continue;
@@ -176,6 +186,22 @@ async function picture(url: string): Promise<HTMLImageElement> {
 	img.src = url;
 	await withTimeout(img.decode(), 20000, "Image decoding");
 	return img;
+}
+
+/** The picture in shades of one colour, the same as the filter in figures.ts. */
+async function tinted(src: string, [r, g, b]: number[]): Promise<string> {
+	const img = await picture(src), k = Math.min(1, 1600 / Math.max(img.naturalWidth || 600, img.naturalHeight || 600));
+	const c = createEl("canvas", { attr: { width: Math.max(1, Math.round((img.naturalWidth || 600) * k)), height: Math.max(1, Math.round((img.naturalHeight || 600) * k)) } }), x = c.getContext("2d")!;
+	x.drawImage(img, 0, 0, c.width, c.height);
+	const data = x.getImageData(0, 0, c.width, c.height), d = data.data, ramp = [r, g, b].map(tintRange);
+	for (let i = 0; i < d.length; i += 4) {
+		const light = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+		ramp.forEach(([low, high], n) => { d[i + n] = 255 * (low + (high - low) * light); });
+	}
+	x.putImageData(data, 0, 0);
+	const out = c.toDataURL("image/png");
+	c.width = c.height = 0;
+	return out;
 }
 
 async function firstFrame(data: ArrayBuffer, type: string, at: number): Promise<HTMLCanvasElement> {

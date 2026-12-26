@@ -2,8 +2,8 @@ import JSZip from "jszip";
 import { App, Component, TFile, normalizePath } from "obsidian";
 import { slideSize } from "../deck";
 import type NotePresenterPlugin from "../main";
-import { frontmatterLines, parseSlides } from "../parse";
-import { ExportOptions, LIGHT, noteLook, slideLook } from "../settings";
+import { frontmatterLines } from "../parse";
+import { ExportOptions, LIGHT, noteLook, readSlides, slideLook } from "../settings";
 import { noteText } from "../show";
 import { SlideView } from "../slide";
 import { Progress, nextFrame, sleep, withTimeout } from "../util";
@@ -20,7 +20,7 @@ export interface ExportResult { file: TFile; blob: Blob; warnings: string[]; sli
 
 export async function exportSlides(plugin: NotePresenterPlugin, file: TFile, o: ExportOptions, progress: Progress): Promise<ExportResult> {
 	const { app, settings } = plugin, body = document.body;
-	const note = await noteText(plugin, file), look = noteLook(settings, note), slides = parseSlides(note, look.speech);
+	const note = await noteText(plugin, file), look = noteLook(settings, note), slides = readSlides(note, look);
 	if (!slides.length) throw new Error("This note has no slides.");
 	const props = frontmatterLines(note) ? app.metadataCache.getFileCache(file)?.frontmatter : null;
 	const title = String(props?.title || file.basename), author = [props?.author ?? props?.authors ?? []].flat().map(String).join(", ");
@@ -86,7 +86,7 @@ export async function exportSlides(plugin: NotePresenterPlugin, file: TFile, o: 
 		p.root.querySelectorAll<HTMLElement>(".np-handout-notes").forEach((e) => { for (let size = 26; size > 10 && e.scrollHeight > e.clientHeight; size--) e.style.fontSize = size + "px"; });
 
 		let blob: Blob, ext: string = o.format;
-		if (o.format === "pptx") blob = await makePptx({ p, notes: slides.map((s) => s.notes), media: shots.media, title, author, editable: o.editable, scale: o.scale, transitions: slides.map((s) => slideLook(look, s.props).transition) }, progress, warn);
+		if (o.format === "pptx") blob = await makePptx({ p, notes: slides.map((s) => s.notes), media: shots.media, title, author, editable: o.editable, scale: o.scale, transitions: slides.map((s) => slideLook(look, s.props)) }, progress, warn);
 		else if (o.format === "html") blob = makeHtml(p, slides, look, shots.media, title, author);
 		else if (o.format === "pdf") blob = await makePdf(p, slides.map((s) => s.title), title, author, o.scale, progress);
 		else {

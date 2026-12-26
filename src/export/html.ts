@@ -14,7 +14,7 @@ function player(morph: (a: HTMLElement, b: HTMLElement, ms: number, onEnd: () =>
 	const go = (i: number, end = false) => {
 		if (i < 0 || i >= sheets.length) return;
 		stop?.();
-		const old = i === now ? undefined : sheets[now], morphs = !!old && sheets[i < now ? now : i].hasAttribute("data-morph");
+		const old = i === now ? undefined : sheets[now], morphs = !!old && sheets[i < now ? now : i].hasAttribute("data-morph"), time = old ? +sheets[i < now ? now : i].dataset.morph! : 0;
 		root.classList.toggle("np-web-fade", !!old && !morphs && sheets[i < now ? now : i].hasAttribute("data-fade"));
 		sheets.forEach((s, n) => {
 			s.classList.toggle("is-shown", n === i);
@@ -27,7 +27,7 @@ function player(morph: (a: HTMLElement, b: HTMLElement, ms: number, onEnd: () =>
 		count.textContent = `${i + 1} / ${sheets.length}`;
 		if (old && morphs) {
 			old.classList.add("is-old");
-			stop = morph(old.firstElementChild as HTMLElement, sheets[i].firstElementChild as HTMLElement, 900, () => { stop = null; old.classList.remove("is-old"); });
+			stop = morph(old.firstElementChild as HTMLElement, sheets[i].firstElementChild as HTMLElement, time, () => { stop = null; old.classList.remove("is-old"); });
 		}
 		history.replaceState(null, "", `#${i + 1}`);
 	};
@@ -39,6 +39,9 @@ function player(morph: (a: HTMLElement, b: HTMLElement, ms: number, onEnd: () =>
 		root.style.setProperty("--np-bleed-x", `${-Math.max(0, W / k - w) / 2 - 1}px`);
 		root.style.setProperty("--np-bleed-y", `${-Math.max(0, H / k - h) / 2 - 1}px`);
 	};
+	// Pictures that are used more than once are in the file only once.
+	const pics: string[] = JSON.parse(document.getElementById("np-pics")!.textContent!);
+	root.querySelectorAll<HTMLImageElement>("img[data-pic]").forEach((e) => { e.src = pics[+e.dataset.pic!]; });
 	// YouTube refuses to play inside a page that was opened from a file, so there it stays a link.
 	if (location.protocol.startsWith("http")) document.querySelectorAll<HTMLElement>("a[data-player]").forEach((a) => {
 		const f = document.createElement("iframe");
@@ -100,8 +103,8 @@ export function makeHtml(p: PageDoc, slides: Slide[], look: Look, media: Map<str
 	root.style.width = p.w + "px";
 	root.style.height = p.h + "px";
 	Array.from(root.children).forEach((s, i) => {
-		const { transition } = slideLook(look, slides[i].props);
-		if (transition !== "none") s.setAttribute(transition === "morph" ? "data-morph" : "data-fade", "");
+		const { transition, time } = slideLook(look, slides[i].props);
+		if (transition !== "none") s.setAttribute(transition === "morph" ? "data-morph" : "data-fade", String(time * 1000));
 	});
 	root.querySelectorAll<HTMLElement>("[data-np-media]").forEach((e) => {
 		const m = media.get(e.dataset.npMedia!)!, size = e.getAttribute("style") || "";
@@ -130,6 +133,9 @@ export function makeHtml(p: PageDoc, slides: Slide[], look: Look, media: Map<str
 			a.appendChild(e);
 		}
 	});
+	const uses = new Map<string, HTMLImageElement[]>(), pics: string[] = [];
+	root.querySelectorAll("img").forEach((e) => { const s = e.getAttribute("src") || ""; if (s.startsWith("data:") && s.length > 2000) uses.set(s, [...(uses.get(s) || []), e]); });
+	uses.forEach((all, src) => { if (all.length > 1) { all.forEach((e) => { e.removeAttribute("src"); e.dataset.pic = String(pics.length); }); pics.push(src); } });
 	const body = p.doc.body, style = escapeHtml(body.getAttribute("style") || "");
 	const html = `<!DOCTYPE html>
 <html lang="${escapeHtml(document.documentElement.lang || "en")}">
@@ -144,6 +150,7 @@ ${(p.css + WEB_CSS + `\n@media print { @page { size: ${p.w}px ${p.h}px; } }`).re
 <body class="${escapeHtml(body.className)}" style="${style}">
 ${root.outerHTML}
 <div class="np-web-count"></div>
+<script type="application/json" id="np-pics">${JSON.stringify(pics).replace(/</g, "\\u003c")}</script>
 <script>(${player.toString().replace(/<\/script/gi, "<\\/script")})(${morph.toString().replace(/<\/script/gi, "<\\/script")});</script>
 </body>
 </html>

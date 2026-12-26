@@ -67,11 +67,25 @@ Leave a blank line above `---`. Slides work without it, but Obsidian then shows 
 
 Turn on **Presenter tools** in the settings to get buttons for the pen, pointer, notes and timer. The speaker window needs desktop.
 
-## Morph
+## Movement
 
-![Words, a formula, code and a diagram moving from one slide to the next](docs/img/morph.gif)
+![Robots that swap places: the large one shrinks into the row, and the next one grows out of it](docs/img/characters.gif)
 
-With `slide-transition: morph`, whatever is on two slides in a row moves from its old place to the new one: words, formulas, code, pictures and flowcharts. **Duplicate this slide** is the quickest way to make one. [More about morph](docs/motion.md#morph)
+This is `slide-layout: select`: one slide for each character, with a name, a picture and some numbers. [How to make it](docs/movement.md#character-select), or start from [demo-characters.md](demo-characters.md).
+
+For movement of your own, say where a picture is. If it is somewhere else on the next slide, it flies there:
+
+```markdown
+---
+slide-transition: morph
+---
+![[robot.png|x=66 y=22 h=66]]
+
+---
+![[robot.png|x=9 y=8 h=88 rotate=-6]]
+```
+
+Text, formulas, code and flowcharts [move too](docs/motion.md#morph). **Duplicate this slide** is the quickest way to start.
 
 ## Look
 

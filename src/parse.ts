@@ -10,10 +10,16 @@ export interface Slide {
 	/** What was written in %% slide … %%. */
 	props: SlideProps;
 	title: string;
+	/** Pictures and shapes with a place of their own, from back to front. */
+	figures: Figure[];
+	/** For layout=select: every character of the presentation, and the one on this slide (-1 for none). */
+	select?: { cast: string[]; pick: number; before: string; after: string };
 	/** Lines in the note, from 0. */
 	from: number;
 	to: number;
 }
+
+export interface Figure { kind: "img" | "box" | "circle"; src: string; props: SlideProps }
 
 const FENCE = /^\s*(?:> ?)*(`{3,}|~{3,})(.*)$/;
 /** Fenced code and inline code come first, so that comments inside code are left alone. */
@@ -52,20 +58,36 @@ export function parseProps(text: string): SlideProps {
 	return out;
 }
 
-/** Takes the notes and settings out of a slide. */
-function takeComments(src: string): { md: string; notes: string; props: SlideProps } {
-	const notes: string[] = [];
+const PLACED = /(?:^|\s)[xywh]=-?[\d.]/;
+const SHAPE = /^\s*(box|circle)((?:\s+[\w-]+(?:=(?:"[^"]*"|'[^']*'|\S+))?)*\s+[xywh]=-?[\d.](?:"[^"]*"|'[^']*'|[^"'])*)$/i;
+
+/** Takes the notes, settings, shapes and placed pictures out of a slide. */
+function takeComments(src: string): { md: string; notes: string; props: SlideProps; figures: Figure[] } {
+	const notes: string[] = [], shapes: Figure[] = [];
 	const props: SlideProps = {};
 	const md = src.replace(COMMENTS, (all, _nl, _fence, _tick, note?: string, html?: string) => {
 		const body = note ?? html;
 		if (body === undefined) return all;
 		const own = /^\s*\.?slide(?::|\s|$)([\s\S]*)$/i.exec(body);
+		const shape = SHAPE.exec(body);
 		if (own) Object.assign(props, parseProps(own[1]));
+		else if (shape) return `\u0001${shapes.push({ kind: shape[1].toLowerCase() as Figure["kind"], src: "", props: parseProps(shape[2]) }) - 1}\u0002`;
 		else if (note !== undefined) { if (note.trim()) notes.push(note.trim()); }
 		else return all;
 		return "";
 	});
-	return { md, notes: notes.join("\n\n"), props };
+	// Shapes and placed pictures are stacked in the order they are written in.
+	const figures: Figure[] = [], lines = md.split("\n");
+	eachLine(lines, 0, (line, i) => {
+		lines[i] = line.replace(/(`+)(?!`).*?[^`]\1(?!`)|\u0001(\d+)\u0002|!\[\[([^\]|]+)\|([^\]]*)\]\]|!\[([^\]]*)\]\(([^)\s]+)\)/g, (all, _code, n?: string, file?: string, a?: string, b?: string, url?: string) => {
+			if (n) { figures.push(shapes[+n]); return ""; }
+			const place = a ?? b ?? "";
+			if (!PLACED.test(place)) return all;
+			figures.push({ kind: "img", src: file ?? url ?? "", props: parseProps(place) });
+			return "";
+		});
+	});
+	return { md: lines.join("\n").replace(/\u0001\d+\u0002/g, ""), notes: notes.join("\n\n"), props, figures };
 }
 
 /** `+` bullets appear one at a time. The marker survives rendering as an empty span. */
@@ -98,8 +120,23 @@ function titleOf(md: string): string {
 	return (heading || text).slice(0, 120);
 }
 
-/** Every line of three or more dashes starts a new slide. */
-export function parseSlides(note: string, speech = false): Slide[] {
+/** Cuts a layout=select slide at its picture: text before it goes on the left, text after it on the right. */
+function character(md: string): { src: string; before: string; after: string } {
+	const lines = md.split("\n");
+	let at = -1, src = "";
+	eachLine(lines, 0, (line, i) => {
+		if (/^ {0,3}\*{3,}[ \t]*$/.test(line)) { lines[i] = ""; return; }
+		const m = at < 0 && /!\[\[([^\]|]+)[^\]]*\]\]|!\[[^\]]*\]\(([^)\s]+)[^)]*\)/.exec(line.replace(/(`+)(?!`).*?[^`]\1(?!`)/g, (c) => " ".repeat(c.length)));
+		if (!m) return;
+		at = i;
+		src = m[1] ?? m[2];
+		lines[i] = line.replace(m[0], "");
+	});
+	return at < 0 ? { src, before: lines.join("\n"), after: "" } : { src, before: lines.slice(0, at).join("\n"), after: lines.slice(at).join("\n") };
+}
+
+/** Every line of three or more dashes starts a new slide. `defaults` are slide settings from the properties of the note. */
+export function parseSlides(note: string, speech = false, defaults: SlideProps = {}): Slide[] {
 	const lines = note.replace(/\r\n?/g, "\n").split("\n");
 	const start = frontmatterLines(note);
 	const breaks: number[] = [];
@@ -112,14 +149,23 @@ export function parseSlides(note: string, speech = false): Slide[] {
 	const out: Slide[] = [];
 	let from = start;
 	for (const to of [...breaks, lines.length]) {
-		const taken = takeComments(lines.slice(from, to).join("\n")), { props } = taken;
+		const taken = takeComments(lines.slice(from, to).join("\n")), { props, figures } = taken;
 		const said = speech ? takeSpeech(taken.md) : { md: taken.md, speech: "" }, { md } = said;
 		const notes = [said.speech, taken.notes].filter(Boolean).join("\n\n");
 		// Links and footnotes may be defined on another slide.
 		const missing = defs.filter((d) => (d.i < from || d.i >= to) && md.includes(`[${d.label}]`)).map((d) => d.line);
-		if (md.trim() || notes || Object.keys(props).length)
-			out.push({ md: markSteps(md).trim() + (missing.length ? "\n\n" + missing.join("\n") : ""), notes, props, title: titleOf(md) || plainText(notes.split("\n")[0]).slice(0, 120), from, to });
+		if (md.trim() || notes || figures.length || Object.keys(props).length)
+			out.push({ md: markSteps(md).trim() + (missing.length ? "\n\n" + missing.join("\n") : ""), notes, props: { ...defaults, ...props }, figures, title: titleOf(md) || plainText(notes.split("\n")[0]).slice(0, 120), from, to });
 		from = to + 1;
+	}
+	const casts = new Map<string, string[]>();
+	for (const s of out) if (s.props.layout === "select") {
+		const { src, before, after } = character(s.md), group = String(s.props.group || ""), cast = casts.get(group) || [];
+		casts.set(group, cast);
+		if (src && !cast.includes(src)) cast.push(src);
+		s.select = { cast, pick: cast.indexOf(src), before, after };
+		// Without the movement there is little point in this layout.
+		s.props.transition ??= "morph";
 	}
 	return out;
 }

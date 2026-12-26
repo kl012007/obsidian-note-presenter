@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting, parseYaml } from "obsidian";
 import type NotePresenterPlugin from "./main";
-import { SlideProps, frontmatterLines } from "./parse";
+import { Slide, SlideProps, frontmatterLines, parseSlides } from "./parse";
 
 export const THEMES = { auto: "My Obsidian theme", light: "Light", dark: "Dark", paper: "Paper", chalk: "Chalkboard", aurora: "Aurora", neon: "Neon", poster: "Poster" };
 export const LIGHT: string[] = ["light", "paper"];
@@ -27,6 +27,8 @@ export interface Look {
 	/** Pen, pointer, notes and timer in the controls. */
 	tools: boolean;
 	autoplay: boolean;
+	/** Seconds that a morph takes. */
+	time: number;
 }
 
 export interface ExportOptions {
@@ -49,7 +51,7 @@ export interface Settings extends Look {
 }
 
 export const DEFAULTS: Settings = {
-	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, autoplayManim: false, folder: "Exports", waitSeconds: 60,
+	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, time: 1.2, autoplayManim: false, folder: "Exports", waitSeconds: 60,
 	export: { format: "pptx", editable: true, handout: false, manim: "picture", scale: 1.5 },
 };
 
@@ -69,14 +71,16 @@ export function applyLook(look: Look, props: Record<string, unknown>): Look {
 	pick("ratio", RATIOS);
 	if (props.align === "center" || props.align === "top") out.align = props.align;
 	for (const k of ["motion", "steps", "speech", "numbers", "progress", "tools", "autoplay"] as const) if (props[k] !== undefined && props[k] !== null) out[k] = isTrue(props[k]);
+	const time = parseFloat(String(props.time ?? ""));
+	if (time > 0) out.time = Math.min(10, Math.max(0.2, time));
 	if (props.footer !== undefined && props.footer !== null) out.footer = String(props.footer);
 	// Light on dark, or the other way round, to make one slide stand out.
 	if (isTrue(props.invert)) out.theme = (out.theme === "auto" ? document.body.hasClass("theme-dark") : !LIGHT.includes(out.theme)) ? "light" : "dark";
 	return out;
 }
 
-/** The look of a note: the settings, then its slide-* properties. */
-export function noteLook(settings: Settings, note: string): Look {
+/** The slide-* properties of a note, without that prefix. */
+function noteProps(note: string): Record<string, unknown> {
 	const props: Record<string, unknown> = {};
 	const n = frontmatterLines(note);
 	if (n > 2) {
@@ -87,7 +91,20 @@ export function noteLook(settings: Settings, note: string): Look {
 			if (typeof props.ratio === "number") props.ratio = `${Math.floor(props.ratio / 60)}:${props.ratio % 60}`;
 		} catch { /* The properties are being edited. */ }
 	}
-	return applyLook(settings, props);
+	return props;
+}
+
+/** The look of a note: the settings, then its slide-* properties. */
+export const noteLook = (settings: Settings, note: string): Look => applyLook(settings, noteProps(note));
+
+/** The slides of a note. Settings that normally belong to one slide can be given to all of them in the properties. */
+export function readSlides(note: string, look: Look): Slide[] {
+	const all = noteProps(note), defaults: SlideProps = {};
+	for (const k of ["layout", "bg", "dim", "band", "tint", "bars", "class", "transition"]) {
+		const v = [all[k]].flat(3)[0];
+		if (v !== undefined && v !== null) defaults[k] = v === true ? true : String(v);
+	}
+	return parseSlides(note, look.speech, defaults);
 }
 
 export const slideLook = (look: Look, props: SlideProps): Look => applyLook(look, props);
@@ -108,6 +125,8 @@ export class PresenterSettingTab extends PluginSettingTab {
 		new Setting(el).setName("Look").setHeading();
 		choose("theme", THEMES, "Theme");
 		choose("transition", TRANSITIONS, "Transition", "“Morph” moves what two slides have in common from its old place to the new one.");
+		new Setting(el).setName("Morph time").setDesc("Seconds that a morph takes.")
+			.addSlider((x) => x.setLimits(0.4, 3, 0.1).setValue(s.time).setDynamicTooltip().onChange((v) => { s.time = v; save(); }));
 		choose("ratio", RATIOS, "Slide shape", "“Fit the screen” also gives you upright slides on an upright phone. Exports then use 16:9.");
 		choose("align", { center: "Centre", top: "Top" }, "Vertical position");
 		toggle("motion", "Motion", "Content moves in, and theme backgrounds are animated.");

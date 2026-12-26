@@ -70,3 +70,23 @@ test("titles and lines", () => {
 	assert.deepEqual(s.map((x) => x.title), ["Big idea", "text"]);
 	assert.deepEqual([3, 4, 5, 6, 99].map((l) => slideAt(s, l)), [0, 0, 0, 1, 1]);
 });
+
+test("pictures and shapes with a place of their own", () => {
+	const [s] = parseSlides("## A\n\n![[a b.png|x=60 y=10 h=80]] ![[b.png|300]]\n%% box x=0 y=80 w=100 h=20 color=teal %%\n%% Put the box x=5 here. %%\n![w=20 rotate=-5](https://x.y/c.png)\n`![[d.png|x=1]]`\n\n```\n![[e.png|x=1]]\n%% box x=1 %%\n```");
+	assert.deepEqual(s.figures.map((f) => [f.kind, f.src]), [["img", "a b.png"], ["box", ""], ["img", "https://x.y/c.png"]]);
+	assert.deepEqual({ ...s.figures[1].props }, { x: "0", y: "80", w: "100", h: "20", color: "teal" });
+	assert.equal(s.notes, "Put the box x=5 here.");
+	for (const part of ["![[b.png|300]]", "`![[d.png|x=1]]`", "![[e.png|x=1]]\n%% box x=1 %%"]) assert.ok(s.md.includes(part), part);
+	assert.ok(!s.md.includes("\u0001"));
+});
+
+test("a character select", () => {
+	const all = parseSlides("# Pick\n\n---\n# A\n\n![[a.png]]\n\n- Speed: 80%\n\n---\n# B\n![](b.png)\n***\nright\n\n---\n%% slide layout=stack %%\n# End\n\n---\n# A again\n\n![[a.png|cap]]", false, { layout: "select", bg: "gold" });
+	assert.deepEqual(all.map((s) => s.select?.pick), [-1, 0, 1, undefined, 0]);
+	assert.deepEqual(all[0].select.cast, ["a.png", "b.png"]);
+	assert.equal(all[1].select.before.trim(), "# A");
+	assert.equal(all[1].select.after.trim(), "- Speed: 80%");
+	assert.equal(all[2].select.after.trim(), "right");
+	assert.equal(all[1].props.transition, "morph");
+	assert.equal(all[3].props.bg, "gold");
+});

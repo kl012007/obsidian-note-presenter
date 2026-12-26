@@ -39,4 +39,4 @@ The `title` and `author` properties of the note are saved in the file. Without a
 - Slides are 16:9 unless `slide-ratio` says otherwise.
 - Lists are shown in full, except in a web page.
 - With **Editable** on, fonts that PowerPoint may not have are replaced by common ones.
-- PowerPoint's Morph needs PowerPoint 2019 or later. Older versions show a fade.
+- PowerPoint's Morph needs PowerPoint 2019 or later. Older versions show a fade. With **Editable** off, a slide is one picture, so only the whole picture changes.

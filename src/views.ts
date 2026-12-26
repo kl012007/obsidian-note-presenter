@@ -1,8 +1,8 @@
 import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import { Deck } from "./deck";
 import type NotePresenterPlugin from "./main";
-import { parseSlides, slideAt } from "./parse";
-import { noteLook } from "./settings";
+import { slideAt } from "./parse";
+import { noteLook, readSlides } from "./settings";
 import { clock, noteText, present } from "./show";
 
 export const PREVIEW = "note-presenter-preview";
@@ -51,7 +51,7 @@ export class PreviewView extends ItemView {
 		}
 		if (!this.file || !this.deck) return;
 		const note = await noteText(this.plugin, this.file), look = noteLook(this.plugin.settings, note);
-		this.deck.set(parseSlides(note, look.speech), { ...look, autoplay: false, motion: false, transition: "none", ratio: look.ratio === "auto" ? "16:9" : look.ratio });
+		this.deck.set(readSlides(note, look), { ...look, autoplay: false, motion: false, transition: "none", ratio: look.ratio === "auto" ? "16:9" : look.ratio });
 		if (this.deck.index < 0) this.move(0);
 		this.follow();
 	}

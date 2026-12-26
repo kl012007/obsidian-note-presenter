@@ -30,6 +30,16 @@ export function base64ToBytes(s: string): Uint8Array {
 
 export const dataUrlToBytes = (u: string) => base64ToBytes(u.slice(u.indexOf(",") + 1));
 
+const pixel = createEl("canvas", { attr: { width: 1, height: 1 } }).getContext("2d", { willReadFrequently: true })!;
+/** Red, green, blue and alpha of any CSS colour, from 0 to 255. */
+export function rgbOf(css: string): number[] {
+	pixel.clearRect(0, 0, 1, 1);
+	pixel.fillStyle = "#000";
+	pixel.fillStyle = css;
+	pixel.fillRect(0, 0, 1, 1);
+	return Array.from(pixel.getImageData(0, 0, 1, 1).data);
+}
+
 const MIME: Record<string, string> = {
 	png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
 	bmp: "image/bmp", avif: "image/avif", heic: "image/heic", woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf",

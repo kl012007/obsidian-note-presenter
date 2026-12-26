@@ -49,6 +49,7 @@ To choose yourself, write a comment anywhere in the slide:
 | `cover` | Large title, soft text |
 | `section` | In the middle, large heading |
 | `center` | Text in the middle |
+| `select` | [One large picture and a row of small ones](movement.md#character-select) |
 
 `align=top` starts a slide at the top, and `align=center` puts it in the middle.
 
