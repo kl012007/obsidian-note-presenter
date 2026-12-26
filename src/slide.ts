@@ -26,6 +26,9 @@ export class SlideView extends Component {
 	step = 0;
 	private wanted = 0;
 	active = false;
+	/** What still has to start by itself, because it was not there yet when the slide opened. */
+	private due = { video: false, manim: false };
+	private inSight: IntersectionObserver | null = null;
 	private content: HTMLElement;
 	private figures: Figures | null = null;
 	private cols: HTMLElement[] = [];
@@ -104,6 +107,9 @@ export class SlideView extends Component {
 		seen.observe(this.content, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
 		this.register(() => { seen.disconnect(); window.cancelAnimationFrame(this.refit); this.el.remove(); });
 		for (const type of ["load", "loadedmetadata", "toggle"]) this.content.addEventListener(type, again, true);
+		// A scene that was started by hand or with P no longer has to start by itself.
+		this.content.addEventListener("click", (e) => { if ((e.target as Element).closest(".manim-live")) this.due.manim = false; }, true);
+		this.autoplay(true);
 	}
 
 	/** Notes which pictures are photos and which are figures without a background, for the morph. */
@@ -192,7 +198,7 @@ export class SlideView extends Component {
 
 	private fitSoon() {
 		window.cancelAnimationFrame(this.refit);
-		this.refit = window.requestAnimationFrame(() => { this.prepare(); this.fit(); });
+		this.refit = window.requestAnimationFrame(() => { this.prepare(); this.fit(); this.autoplay(true); });
 	}
 
 	resize(w: number, h: number) {
@@ -244,12 +250,29 @@ export class SlideView extends Component {
 	enter(manim: boolean) {
 		this.active = true;
 		this.el.querySelectorAll<HTMLVideoElement>(".np-bg video, .np-fig video").forEach((v) => { v.play().catch(() => {}); });
-		if (this.look.autoplay) play(this.content.querySelector("video"));
-		if (manim) this.manim().slice(0, 1).forEach((m) => { if (!isRunning(m)) manimButton(m)?.click(); });
+		this.due = { video: this.look.autoplay, manim };
+		this.autoplay(false);
 	}
+
+	/** Starts the first video and Manim scene, once. Whatever is not there yet is tried again when it arrives. */
+	private autoplay(late: boolean) {
+		if (!this.active || !this.el.isConnected) return;
+		const v = this.due.video && this.content.querySelector("video"), m = this.due.manim && this.manim()[0];
+		if (v) { this.due.video = false; play(v); }
+		if (!m || this.inSight) return;
+		const start = () => { if (this.due.manim && !isRunning(m)) manimButton(m)?.click(); this.due.manim = false; };
+		if (!late) { start(); return; }
+		// Manim Live stops a scene that is off screen when it first looks, such as on a slide that is still moving in.
+		this.inSight = new IntersectionObserver((all) => { if (all.some((e) => e.isIntersecting)) { this.looked(); start(); } }, { threshold: 0.01 });
+		this.inSight.observe(m.querySelector(".manim-live-stage") || m);
+	}
+
+	private looked() { this.inSight?.disconnect(); this.inSight = null; }
 
 	leave() {
 		this.active = false;
+		this.due = { video: false, manim: false };
+		this.looked();
 		this.el.querySelectorAll("video, audio").forEach((v) => (v as HTMLMediaElement).pause());
 		this.manim().forEach((m) => { if (isRunning(m)) manimButton(m)?.click(); });
 		// There is no other way to stop a player from another site.
