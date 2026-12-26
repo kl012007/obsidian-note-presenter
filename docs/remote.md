@@ -22,7 +22,7 @@ The note only has to be on the device that presents.
 
 | Part | What it does |
 | --- | --- |
-| Trackpad | Moves a red pointer. Slow is precise, fast goes far. It hides after a moment. |
+| Trackpad | Moves a red pointer. Slow is precise, fast goes far. It fades out when you stop moving it. |
 | Tap on the trackpad | Presses the link or button under the pointer, or plays the video or Manim scene there. Anywhere else it does nothing, so a slip never changes the slide. |
 | Left and right buttons | Back and forward, one step at a time |
 | Notes | The speaker notes of this slide and the title of the next one. They are only on the remote. |

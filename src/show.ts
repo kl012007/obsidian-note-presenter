@@ -53,6 +53,7 @@ export class Show extends Modal {
 			return pencil === "off" || this.overview || this.pen.on || root.hasClass("is-dot") ? 0 : pencil === "slide" ? Infinity : pencilTime;
 		});
 		this.dot = root.createDiv({ cls: "np-dot" });
+		this.spotEl = root.createDiv({ cls: "np-spot" });
 		this.progress = root.createDiv({ cls: "np-progress" }).createDiv();
 		this.notes = root.createDiv({ cls: "np-notes np-ui" });
 		this.controls();
@@ -74,6 +75,7 @@ export class Show extends Modal {
 	onClose() {
 		window.clearTimeout(this.idle);
 		window.clearTimeout(this.spotTimer);
+		window.cancelAnimationFrame(this.spotFrame);
 		this.ink.clear();
 		this.deck.unload();
 		this.undo.reverse().forEach((f) => f());
@@ -263,19 +265,44 @@ export class Show extends Modal {
 		this.undo.push(() => window.removeEventListener("keydown", listen, true));
 	}
 
+	private spotEl!: HTMLElement;
+	/** Where the remote points, and where the dot is on its way there. */
 	private spot = { x: 0.5, y: 0.5 };
+	private shown = { x: 0.5, y: 0.5 };
 	private spotTimer = 0;
+	private spotFrame = 0;
+	/** When the last move came, and the longest wait between moves of late. */
+	private moved = 0;
+	private gap = 0;
 
 	/** Moves the pointer for the remote, by parts of the width of the screen. */
 	remoteMove(x: number, y: number) {
 		const w = this.root.clientWidth, h = this.root.clientHeight, s = this.spot, keep = (v: number) => Math.max(0, Math.min(1, v));
 		s.x = keep(s.x + x * 1.2);
 		s.y = keep(s.y + (y * 1.2 * w) / h);
-		this.dot.style.transform = `translate(${s.x * w}px, ${s.y * h}px)`;
+		const now = performance.now(), wait = now - this.moved;
+		this.moved = now;
+		if (wait < 200) this.gap = Math.max(wait, this.gap * 0.98);
 		this.showSpot();
+		if (!this.spotFrame) this.glide(now - 16);
+	}
+
+	/** Wi-Fi delivers moves in bursts. The dot glides after them, more softly the more uneven they come. */
+	private glide(last: number) {
+		this.spotFrame = window.requestAnimationFrame((now) => {
+			const w = this.root.clientWidth, h = this.root.clientHeight, s = this.spot, at = this.shown;
+			const k = 1 - Math.exp(-Math.max(1, Math.min(50, now - last)) / Math.max(20, Math.min(70, this.gap * 0.8)));
+			at.x += (s.x - at.x) * k;
+			at.y += (s.y - at.y) * k;
+			const there = Math.hypot((s.x - at.x) * w, (s.y - at.y) * h) < 0.2;
+			if (there) { at.x = s.x; at.y = s.y; }
+			this.spotEl.style.transform = `translate3d(${at.x * w}px, ${at.y * h}px, 0)`;
+			if (there) this.spotFrame = 0; else this.glide(now);
+		});
 	}
 
 	private showSpot() {
+		if (!this.spotFrame) this.spotEl.style.transform = `translate3d(${this.shown.x * this.root.clientWidth}px, ${this.shown.y * this.root.clientHeight}px, 0)`;
 		this.root.addClass("is-remote");
 		window.clearTimeout(this.spotTimer);
 		this.spotTimer = window.setTimeout(() => this.root.removeClass("is-remote"), IDLE_MS);

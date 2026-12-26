@@ -146,10 +146,10 @@ class Pad extends Modal {
 	onClose() { window.clearInterval(this.timer); this.root.remove(); this.closed(); }
 
 	private trackpad(pad: HTMLElement) {
-		let id = -1, x = 0, y = 0, at = 0, begin = 0, far = 0;
+		let id = -1, x = 0, y = 0, at = 0, begin = 0, far = 0, speed = 0;
 		pad.addEventListener("pointerdown", (e) => {
 			if (id >= 0 || e.button || (e.target as HTMLElement).closest("button")) return;
-			id = e.pointerId; x = e.clientX; y = e.clientY; at = begin = e.timeStamp; far = 0;
+			id = e.pointerId; x = e.clientX; y = e.clientY; at = begin = e.timeStamp; far = speed = 0;
 			pad.setPointerCapture(id);
 		});
 		// The browser gives one of these for each frame, and each goes out at once.
@@ -158,10 +158,11 @@ class Pad extends Modal {
 			const dx = e.clientX - x, dy = e.clientY - y, way = Math.hypot(dx, dy);
 			if (!way) return;
 			far += way;
-			// Slow is precise, and fast goes far.
-			const k = Math.min(2.4, 0.7 + way / Math.max(4, e.timeStamp - at)) / pad.clientWidth;
+			// Slow is precise, and fast goes far. The times between events are uneven, so the speed is evened out.
+			speed += (way / Math.max(4, e.timeStamp - at) - speed) * 0.25;
+			const k = Math.min(2.4, 0.7 + speed) / pad.clientWidth;
 			x = e.clientX; y = e.clientY; at = e.timeStamp;
-			this.remote.send({ t: "move", x: +(dx * k).toFixed(4), y: +(dy * k).toFixed(4) });
+			this.remote.send({ t: "move", x: +(dx * k).toFixed(5), y: +(dy * k).toFixed(5) });
 		});
 		pad.addEventListener("pointerup", (e) => {
 			if (e.pointerId !== id) return;
