@@ -76,7 +76,7 @@ export class Show extends Modal {
 		window.clearTimeout(this.idle);
 		window.clearTimeout(this.spotTimer);
 		window.cancelAnimationFrame(this.spotFrame);
-		this.ink.clear();
+		this.ink.close();
 		this.deck.unload();
 		this.undo.reverse().forEach((f) => f());
 		this.root.remove();

@@ -1,41 +1,34 @@
+import { Dot, Glow } from "./glow";
+
 /** Things a pencil works like a finger on, because they are dragged or typed in. */
 const HANDS_OFF = ".np-ui, input, select, textarea, iframe, webview, .manim-live-stage.is-interactive";
 /** Here a tap is still a tap, and drawing starts once the pencil has moved. */
 const TAPPABLE = "a, button, [role=button], summary, video, audio, .manim-live, .callout.is-collapsible > .callout-title";
-const FADE_MS = 1400, PALM_MS = 500, COLOR = "#ff1040";
-/** The halo is drawn this much smaller, and made bigger by the CSS. That makes the blur cheap. */
-const HALO = 4;
-
-type Point = [number, number, number];
-/** A curve from a to m by way of b, and when it is gone. */
-interface Piece { a: Point; b: Point; m: Point; end: number }
+const PALM_MS = 500, FADE = 1.4, COLOR = [1, 0.063, 0.25], HALO = 5, STRENGTH = 0.22;
+/** Time as seconds since the start, small enough for the graphics chip to be exact. "Never" is far away. */
+const START = performance.now(), NEVER = 1e6, seconds = (ms: number) => (ms - START) / 1000;
 
 /** Drawing with a pencil straight on the slide, to show something. It goes away by itself. */
 export class Ink {
 	private canvas: HTMLCanvasElement;
-	/** The line, and the halo behind it: `k` pixels for each CSS pixel, and how much wider it is. */
-	private layers: { x: CanvasRenderingContext2D; k: number; more: number }[] = [];
-	private fadeMs = FADE_MS;
+	private glow: Glow;
 	private id = -1;
 	/** Where the pencil went down on something that can be tapped. */
 	private waiting: PointerEvent | null = null;
-	private last: Point | null = null;
-	private mid: Point | null = null;
+	private last: Dot | null = null;
+	private mid: Dot | null = null;
 	private lifted = -1e9;
 	private drew = -1e9;
 	private timer = 0;
 	private frame = 0;
+	/** Seconds that a bit of ink stays, and how many of them it fades. */
 	private life = 0;
-	/** Oldest first. */
-	private pieces: Piece[] = [];
+	private fades = FADE;
 
 	/** `stay` gives the seconds that each bit of ink stays, Infinity for until the slide changes, or 0 if the pencil doesn't draw now. */
 	constructor(private root: HTMLElement, private stay: () => number) {
-		const halo = root.createEl("canvas", { cls: "np-halo" }).getContext("2d");
 		this.canvas = root.createEl("canvas", { cls: "np-ink" });
-		const line = this.canvas.getContext("2d");
-		if (line) this.layers.push({ x: line, k: 1, more: 0 });
-		if (line && halo) this.layers.push({ x: halo, k: 1, more: 8 });
+		this.glow = new Glow(this.canvas, COLOR, HALO, STRENGTH);
 		// Before anything else on the slide sees them.
 		const on = <K extends keyof HTMLElementEventMap>(type: K, run: (e: HTMLElementEventMap[K]) => void) => root.addEventListener(type, run, { capture: true, passive: false });
 		on("pointerdown", (e) => this.down(e));
@@ -49,18 +42,19 @@ export class Ink {
 	}
 
 	/** The pencil draws, so a tap or swipe with it doesn't change the slide. */
-	takes(e: PointerEvent) { return e.pointerType === "pen" && this.stay() > 0; }
+	takes(e: PointerEvent) { return e.pointerType === "pen" && this.glow.ready && this.stay() > 0; }
 
 	clear() {
 		window.clearTimeout(this.timer);
 		window.cancelAnimationFrame(this.frame);
 		this.timer = this.frame = 0;
-		this.pieces = [];
-		this.paint(0);
-		this.drawn(this.last !== null);
+		this.glow.clear();
+		this.draw();
 		// A line that is being drawn goes on from here.
 		this.mid = this.last;
 	}
+
+	close() { this.last = null; this.clear(); this.glow.close(); }
 
 	/** A hand that rests on the screen while the pencil writes. */
 	private isPalm(e: Event) {
@@ -82,89 +76,47 @@ export class Ink {
 	}
 
 	private begin(e: PointerEvent) {
-		this.life = this.stay() * 1000;
-		// After "until the next slide" was changed, or the other way round, the order would not be right.
-		if (this.pieces.length && isFinite(this.pieces[0].end) !== isFinite(this.life)) this.clear();
-		this.fadeMs = Math.min(FADE_MS, isFinite(this.life) ? this.life * 0.6 : FADE_MS);
-		this.size();
-		this.paint(performance.now());
-		this.drawn(true);
+		const life = Math.min(NEVER, this.stay());
+		// Otherwise the oldest piece would not be the first to go.
+		if (life !== this.life) this.clear();
+		this.life = life;
+		this.fades = Math.min(FADE, life * 0.6);
 		try { this.root.setPointerCapture(this.id); } catch { /* Already lifted. */ }
 		this.last = this.mid = this.point(e);
-		this.line(this.last);
+		this.glow.add(this.last, this.last);
+		this.draw();
 	}
 
-	private point(e: PointerEvent): Point {
+	private point(e: PointerEvent, made = seconds(performance.now())): Dot {
 		const r = this.canvas.getBoundingClientRect();
-		return [e.clientX - r.left, e.clientY - r.top, 2.5 + 5 * (e.pressure || 0.5)];
+		return [e.clientX - r.left, e.clientY - r.top, 1.25 + 2.5 * (e.pressure || 0.5), made + this.life];
 	}
 
-	/** Adds one piece, a curve from middle to middle, and draws only that. */
-	private line(p: Point) {
+	/** Adds a curve from middle to middle, in straight pieces too short to notice. */
+	private line(p: Dot) {
 		const a = this.mid, b = this.last;
-		if (!a || !b) return;
-		const m: Point = [(b[0] + p[0]) / 2 + (p === b ? 0.1 : 0), (b[1] + p[1]) / 2, (b[2] + p[2]) / 2];
-		const piece: Piece = { a, b, m, end: performance.now() + this.life };
-		this.pieces.push(piece);
-		this.stroke(piece, 1);
+		if (!a || !b || Math.hypot(p[0] - b[0], p[1] - b[1]) < 0.5) return;
+		const mix = (p: Dot, q: Dot, t: number) => p.map((v, i) => v + (q[i] - v) * t) as Dot;
+		const m = mix(b, p, 0.5), n = Math.max(1, Math.min(24, Math.ceil(Math.hypot(m[0] - a[0], m[1] - a[1]) / 4)));
+		for (let i = 1, from = a; i <= n; i++) {
+			const to = mix(mix(a, b, i / n), mix(b, m, i / n), i / n);
+			this.glow.add(from, to);
+			from = to;
+		}
 		this.mid = m;
 		this.last = p;
-		this.wait();
 	}
 
-	/** Draws a piece on both layers. A see-through one first makes room for itself, so nothing gets darker where pieces overlap. */
-	private stroke({ a, b, m }: Piece, alpha: number) {
-		for (const { x, k, more } of this.layers) {
-			x.setTransform(k, 0, 0, k, 0, 0);
-			x.strokeStyle = COLOR;
-			x.lineCap = x.lineJoin = "round";
-			x.lineWidth = m[2] + more;
-			x.beginPath();
-			x.moveTo(a[0], a[1]);
-			x.quadraticCurveTo(b[0], b[1], m[0], m[1]);
-			if (alpha < 1) { x.globalCompositeOperation = "destination-out"; x.stroke(); x.globalCompositeOperation = "lighter"; }
-			x.globalAlpha = alpha;
-			x.stroke();
-			x.globalAlpha = 1;
-			x.globalCompositeOperation = "source-over";
-		}
-	}
-
-	/** Sleeps until the oldest piece starts to go. */
-	private wait() {
-		if (this.timer || this.frame || !this.pieces.length) return;
-		const ms = this.pieces[0].end - this.fadeMs - performance.now();
-		if (isFinite(ms)) this.timer = window.setTimeout(() => { this.timer = 0; this.fade(); }, Math.max(0, ms));
-	}
-
-	/** Every piece has its own time, so a line goes in the order it was drawn. */
-	private fade() {
-		this.frame = 0;
-		const now = performance.now(), gone = this.pieces.findIndex((p) => p.end > now);
-		this.pieces.splice(0, gone < 0 ? this.pieces.length : gone);
-		this.paint(now);
-		if (!this.pieces.length) this.drawn(false);
-		else if (this.pieces[0].end - now < this.fadeMs) this.frame = window.requestAnimationFrame(() => this.fade());
-		else this.wait();
-	}
-
-	private paint(now: number) {
-		for (const { x } of this.layers) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, x.canvas.width, x.canvas.height); }
-		for (const p of this.pieces) {
-			const t = Math.max(0, Math.min(1, (p.end - now) / this.fadeMs));
-			this.stroke(p, t * t * (3 - 2 * t));
-		}
-	}
-
-	private drawn(on: boolean) { for (const l of this.layers) l.x.canvas.toggleClass("is-drawn", on); }
-
-	private size() {
-		const w = this.root.clientWidth, h = this.root.clientHeight;
-		this.layers.forEach((l, i) => {
-			l.k = i ? 1 / HALO : Math.min(2, window.devicePixelRatio || 1);
-			const c = l.x.canvas, cw = Math.round(w * l.k), ch = Math.round(h * l.k);
-			if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
-		});
+	/** Draws what there is now, and again whenever something changes. */
+	private draw() {
+		const now = seconds(performance.now());
+		this.canvas.toggleClass("is-drawn", this.last !== null || !this.glow.empty);
+		this.glow.draw(now, this.fades);
+		if (this.glow.empty) { this.canvas.toggleClass("is-drawn", this.last !== null); return; }
+		const wait = this.glow.next - this.fades - now;
+		if (this.frame || this.timer || wait > NEVER / 2) return;
+		if (wait > 0) this.timer = window.setTimeout(() => { this.timer = 0; this.draw(); }, wait * 1000);
+		else this.frame = window.requestAnimationFrame(() => { this.frame = 0; this.draw(); });
 	}
 
 	private move(e: PointerEvent) {
@@ -177,8 +129,11 @@ export class Ink {
 			this.begin(from);
 		}
 		if (!this.last) return;
-		const all = e.getCoalescedEvents?.() ?? [];
-		for (const p of all.length ? all : [e]) this.line(this.point(p));
+		const some = e.getCoalescedEvents?.() ?? [], all = some.length ? some : [e];
+		// Points come a few at a time. With one time for all of them, a line would fade in stripes.
+		const now = seconds(performance.now()), since = Math.max(this.last[3] - this.life, now - 0.05);
+		all.forEach((p, i) => this.line(this.point(p, since + ((now - since) * (i + 1)) / all.length)));
+		this.draw();
 	}
 
 	private up(e: PointerEvent) {
@@ -188,7 +143,10 @@ export class Ink {
 		this.waiting = null;
 		this.lifted = e.timeStamp;
 		if (!this.last) return;
+		// The curves stop halfway to the last point.
+		if (this.mid) this.glow.add(this.mid, this.last);
 		this.last = this.mid = null;
 		this.drew = e.timeStamp;
+		this.draw();
 	}
 }
