@@ -157,7 +157,7 @@ Manim scenes are exported as their last picture or, for PowerPoint and web pages
 
 ## Important Notice
 
-Please keep in mind this is a personal endavour filled with some clanker-slop however any issue reported is always welcome
+Please keep in mind this is a personal endeavour filled with some clanker-slop however any issue reported is always welcome
 
 ## Build
 
