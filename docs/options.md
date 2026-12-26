@@ -23,6 +23,7 @@ An option without a value is on: `%% slide motion %%`. Put `=false` behind it to
 | [Slide numbers](presenting.md#what-is-on-screen) | `slide-numbers` | `numbers` | on, off | off |
 | [Progress bar](presenting.md#what-is-on-screen) | `slide-progress` | | on, off | off |
 | [Presenter tools](presenting.md#what-is-on-screen) | `slide-tools` | | on, off | off |
+| [Apple Pencil](presenting.md#apple-pencil) | | | Fades after 2, 4 or 8 seconds, stays until the next slide, doesn’t draw | Fades after 4 seconds |
 | [Footer](presenting.md#what-is-on-screen) | `slide-footer` | `footer` | Text | None |
 
 ## Video and Manim
