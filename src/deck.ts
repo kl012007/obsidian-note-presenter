@@ -42,7 +42,7 @@ export class Deck extends Component {
 		this.endMorph?.();
 		const step = this.current?.step ?? 0;
 		const same = this.look && JSON.stringify(look) === JSON.stringify(this.look);
-		const key = (s?: Slide) => s && JSON.stringify([s.md, s.props, s.figures, s.select]);
+		const key = (s?: Slide) => s && JSON.stringify([s.md, s.props, s.figures, s.spotlight]);
 		for (const [i, v] of this.views) if (!same || key(slides[i]) !== key(v.slide)) this.drop(i);
 		this.slides = slides;
 		this.look = look;

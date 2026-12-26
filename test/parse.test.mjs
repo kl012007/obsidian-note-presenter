@@ -80,13 +80,15 @@ test("pictures and shapes with a place of their own", () => {
 	assert.ok(!s.md.includes("\u0001"));
 });
 
-test("a character select", () => {
-	const all = parseSlides("# Pick\n\n---\n# A\n\n![[a.png]]\n\n- Speed: 80%\n\n---\n# B\n![](b.png)\n***\nright\n\n---\n%% slide layout=stack %%\n# End\n\n---\n# A again\n\n![[a.png|cap]]", false, { layout: "select", bg: "gold" });
-	assert.deepEqual(all.map((s) => s.select?.pick), [-1, 0, 1, undefined, 0]);
-	assert.deepEqual(all[0].select.cast, ["a.png", "b.png"]);
-	assert.equal(all[1].select.before.trim(), "# A");
-	assert.equal(all[1].select.after.trim(), "- Speed: 80%");
-	assert.equal(all[2].select.after.trim(), "right");
+test("the spotlight layout", () => {
+	const all = parseSlides("# Pick\n\n---\n# A\n\n![[a.png]]\n\n- Speed: 80%\n\n---\n# B\n![](b.png)\n***\nright\n\n---\n%% slide layout=stack %%\n# End\n\n---\n# A again\n\n![[a.png|cap]]", false, { layout: "spotlight", bg: "gold" }, true);
+	assert.deepEqual(all.map((s) => s.spotlight?.pick), [-1, 0, 1, undefined, 0]);
+	assert.deepEqual(all[0].spotlight.cast, ["a.png", "b.png"]);
+	assert.equal(all[1].spotlight.before.trim(), "# A");
+	assert.equal(all[1].spotlight.after.trim(), "- Speed: 80%");
+	assert.equal(all[2].spotlight.after.trim(), "right");
 	assert.equal(all[1].props.transition, "morph");
 	assert.equal(all[3].props.bg, "gold");
+	const [off] = parseSlides("# A\n\n![[a.png]]", false, { layout: "spotlight" });
+	assert.deepEqual([off.spotlight, off.props.layout, off.props.transition], [undefined, "auto", undefined]);
 });

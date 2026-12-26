@@ -12,8 +12,8 @@ export interface Slide {
 	title: string;
 	/** Pictures and shapes with a place of their own, from back to front. */
 	figures: Figure[];
-	/** For layout=select: every character of the presentation, and the one on this slide (-1 for none). */
-	select?: { cast: string[]; pick: number; before: string; after: string };
+	/** For layout=spotlight: every picture that takes a turn, and the one on this slide (-1 for none). */
+	spotlight?: { cast: string[]; pick: number; before: string; after: string };
 	/** Lines in the note, from 0. */
 	from: number;
 	to: number;
@@ -120,7 +120,7 @@ function titleOf(md: string): string {
 	return (heading || text).slice(0, 120);
 }
 
-/** Cuts a layout=select slide at its picture: text before it goes on the left, text after it on the right. */
+/** Cuts a layout=spotlight slide at its picture: text before it goes on the left, text after it on the right. */
 function character(md: string): { src: string; before: string; after: string } {
 	const lines = md.split("\n");
 	let at = -1, src = "";
@@ -136,7 +136,7 @@ function character(md: string): { src: string; before: string; after: string } {
 }
 
 /** Every line of three or more dashes starts a new slide. `defaults` are slide settings from the properties of the note. */
-export function parseSlides(note: string, speech = false, defaults: SlideProps = {}): Slide[] {
+export function parseSlides(note: string, speech = false, defaults: SlideProps = {}, spotlight = false): Slide[] {
 	const lines = note.replace(/\r\n?/g, "\n").split("\n");
 	const start = frontmatterLines(note);
 	const breaks: number[] = [];
@@ -159,11 +159,15 @@ export function parseSlides(note: string, speech = false, defaults: SlideProps =
 		from = to + 1;
 	}
 	const casts = new Map<string, string[]>();
-	for (const s of out) if (s.props.layout === "select") {
+	// It was called "select" in 1.2.0.
+	for (const s of out) if (/^(spotlight|select)$/.test(String(s.props.layout))) {
+		// This layout is an experiment that has to be turned on.
+		if (!spotlight) { s.props.layout = "auto"; continue; }
 		const { src, before, after } = character(s.md), group = String(s.props.group || ""), cast = casts.get(group) || [];
 		casts.set(group, cast);
 		if (src && !cast.includes(src)) cast.push(src);
-		s.select = { cast, pick: cast.indexOf(src), before, after };
+		s.props.layout = "spotlight";
+		s.spotlight = { cast, pick: cast.indexOf(src), before, after };
 		// Without the movement there is little point in this layout.
 		s.props.transition ??= "morph";
 	}

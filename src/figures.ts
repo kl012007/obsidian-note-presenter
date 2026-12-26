@@ -14,7 +14,7 @@ const num = (v: unknown, or = NaN) => { const n = parseFloat(String(v ?? "")); r
 export const isOff = (v: unknown) => /^(none|off|no|false)$/i.test(String(v));
 const on = (v: unknown) => !!v && !isOff(v);
 const SHADOW = "drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45))";
-/** How many small pictures there is room for on each side in layout=select. */
+/** How many small pictures there is room for on each side in the spotlight layout. */
 const SIDE = 4;
 
 /** Pictures and shapes that have a place of their own on a slide. The morph moves them from one slide to the next. */
@@ -26,7 +26,7 @@ export class Figures {
 
 	constructor(private app: App, private slide: HTMLElement, private data: Slide, private path: string) {
 		this.back = slide.createDiv({ cls: "np-figs" });
-		if (data.select) this.cast();
+		if (data.spotlight) this.cast();
 		for (const f of data.figures) this.figure(f);
 	}
 
@@ -82,6 +82,7 @@ export class Figures {
 		}, { front: on(p.front), tint: typeof p.tint === "string" && on(p.tint) ? p.tint : undefined, tinted: true, bleeds: kind === "box" && !num(p.rotate, 0), color: typeof p.color === "string" ? p.color : undefined });
 		if (num(p.rotate, 0)) el.style.setProperty("rotate", `${num(p.rotate)}deg`);
 		if (!isNaN(num(p.opacity))) el.style.opacity = String(Math.min(1, Math.max(0, num(p.opacity))));
+		if (typeof p.id === "string") el.dataset.npId = p.id;
 		if (on(p.round)) el.style.borderRadius = `${num(p.round, 24)}px`;
 		if (on(p.shadow)) el.style.filter = SHADOW;
 		if (on(p.flip)) el.addClass("is-flipped");
@@ -90,7 +91,7 @@ export class Figures {
 
 	/** One large picture in the middle and the others as small ones in a row, which turn round by one with every slide. */
 	private cast() {
-		const { cast, pick } = this.data.select!, n = cast.length, { props } = this.data;
+		const { cast, pick } = this.data.spotlight!, n = cast.length, { props } = this.data;
 		const color = (v: unknown) => typeof v === "string" && on(v) ? v : "";
 		const band = color(props.band) || "var(--np-accent)", tint = isOff(props.tint) ? "" : color(props.tint) || (/gradient/i.test(band) ? "var(--np-accent)" : band);
 		const lineup = pick < 0;

@@ -1,5 +1,5 @@
 ---
-slide-layout: select
+slide-layout: spotlight
 slide-theme: light
 slide-bg: "#f5b800"
 slide-band: "#0b6fc2"
@@ -8,7 +8,7 @@ slide-band: "#0b6fc2"
 
 # Choose your robot
 
-%% A slide without a picture shows everybody. Put your own pictures in this note: PNG files without a background look best. %%
+%% First turn on "Spotlight layout" under Experimental in the settings of Note Presenter. A slide without a picture shows everybody. Put your own pictures in this note: PNG files without a background look best. %%
 
 ---
 #### The workshop

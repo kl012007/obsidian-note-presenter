@@ -116,12 +116,13 @@ export function morph(a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => v
 	const A = collect(a, inA), B = collect(b, inB);
 
 	const pairs: [Unit, Unit][] = [], pics: [Media, Media, boolean][] = [];
-	const freeA = new Set(A.units), freeB = new Set(B.units), picsA = new Set(A.media), picsB = new Set(B.media);
+	const isPhoto = (m: Media) => m.kind === "img" || m.kind === "video", drawnB = B.media.filter((m) => !isPhoto(m));
+	const freeA = new Set(A.units), freeB = new Set(B.units), picsA = new Set(A.media.filter((m) => !isPhoto(m))), picsB = new Set(drawnB);
 	const pair = (x: Unit, y: Unit) => { pairs.push([x, y]); freeA.delete(x); freeB.delete(y); };
 	const pairPics = (x: Media, y: Media) => { pics.push([x, y, x.kind === y.kind && !!x.key && x.key === y.key]); picsA.delete(x); picsB.delete(y); };
 	for (const test of [(x: { id: string }, y: { id: string }) => !!x.id && x.id === y.id, (x: { key: string }, y: { key: string }) => !!x.key && x.key === y.key]) {
 		for (const y of B.units) { const x = Array.from(freeA).find((u) => test(u, y)); if (x) pair(x, y); }
-		for (const y of B.media) { const x = Array.from(picsA).find((m) => test(m, y) && (m.kind === y.kind || !!m.id)); if (x) pairPics(x, y); }
+		for (const y of drawnB) { const x = Array.from(picsA).find((m) => test(m, y) && (m.kind === y.kind || !!m.id)); if (x) pairPics(x, y); }
 	}
 	// Then text that is mostly the same, best match first.
 	const alike: [number, Unit, Unit][] = [];
@@ -214,7 +215,7 @@ export function morph(a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => v
 	}
 	let order = 0;
 	for (const u of B.units) if (freeB.has(u)) { u.atoms.forEach((x) => appear(x.el, order)); order++; }
-	for (const m of B.media) if (picsB.has(m)) appear(m.el, order++);
+	for (const m of drawnB) if (picsB.has(m)) appear(m.el, order++);
 
 	// The boxes behind code and callouts grow on their own, or their text would be stretched.
 	const boxed = new Set<Element>(), px = (v: number) => v + "px";
@@ -252,57 +253,128 @@ export function morph(a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => v
 		run(fill, { width: [(old.firstElementChild as HTMLElement).style.width, fill.style.width] });
 	});
 
-	// Pictures and shapes with a place of their own.
-	type Fig = { el: HTMLElement; key: string; shape: boolean; slot: number; box: Box; tint: HTMLElement | null; src: string };
-	const figs = (s: HTMLElement) => layers(s).flatMap((l) => Array.from(l.children) as HTMLElement[]).map((el): Fig => ({
-		el, key: el.dataset.fig || "", shape: !el.matches(".is-img"), slot: +(el.dataset.slot || 0), tint: el.querySelector<HTMLElement>(".np-tint"), src: el.firstElementChild?.getAttribute("src") || "",
-		box: { x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2, w: el.offsetWidth, h: el.offsetHeight },
-	}));
-	const figsA = figs(a), turn = (e: HTMLElement) => css(e).rotate.replace("none", "0deg") || "0deg", see = (e: HTMLElement) => css(e).opacity;
+	// Pictures, wherever they are: in the text, with a place of their own, or behind everything. And shapes.
+	type Pic = { el: HTMLElement; parts: HTMLElement[]; where: "text" | "fig" | "bg"; id: string; src: string; shape: boolean; slot: number; flip: boolean; tint: HTMLElement | null; box: Box };
+	const turn = (e: HTMLElement) => css(e).rotate.replace("none", "0deg") || "0deg", see = (e: HTMLElement) => css(e).opacity;
+	const list = (s: HTMLElement, bg: HTMLElement, side: Side): Pic[] => {
+		const plain = { shape: false, slot: 0, flip: false, tint: null };
+		const back = bg.querySelector<HTMLElement>(":scope > img, :scope > video");
+		return [
+			...layers(s).flatMap((l) => Array.from(l.children) as HTMLElement[]).filter((el) => !el.matches(".is-waiting")).map((el): Pic => ({
+				el, parts: Array.from(el.children) as HTMLElement[], where: "fig", id: el.dataset.npId || "", shape: !el.matches(".is-img"), slot: +(el.dataset.slot || 0), flip: el.matches(".is-flipped"), tint: el.querySelector<HTMLElement>(".np-tint"),
+				src: el.matches(".is-img") ? el.firstElementChild?.getAttribute("src") || "" : el.dataset.fig || "", box: { x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2, w: el.offsetWidth, h: el.offsetHeight },
+			})),
+			...side.media.filter(isPhoto).map((m): Pic => ({ ...plain, el: m.el, parts: [m.el], where: "text", id: m.id, src: m.key, box: m.box })),
+			...(back ? [{ ...plain, el: back, parts: [back], where: "bg" as const, id: "", src: back.getAttribute("src") || "", box: measure(back, s) }] : []),
+		];
+	};
+	/** How the picture lies in its box: some are cut to fit, and some leave a part of the box empty. */
+	type Rect = { l: number; t: number; w: number; h: number };
+	const rect = (p: Box): Rect => ({ l: p.x - p.w / 2, t: p.y - p.h / 2, w: p.w, h: p.h });
+	const ratio = (p: Pic) => { const e = p.parts[0] as HTMLImageElement & HTMLVideoElement; return (e.naturalWidth || e.videoWidth) / (e.naturalHeight || e.videoHeight) || p.box.w / (p.box.h || 1); };
+	const fitted = (p: Box, r: number, cover: boolean): Rect => { const w = cover ? Math.max(p.w, p.h * r) : Math.min(p.w, p.h * r); return rect({ x: p.x, y: p.y, w, h: w / r }); };
+	const drawn = (p: Pic): Rect => { const f = css(p.parts[0]).objectFit; return f === "cover" || f === "contain" ? fitted(p.box, ratio(p), f === "cover") : rect(p.box); };
+	const cut = (p: Pic) => { const d = drawn(p); return Math.abs(d.w - p.box.w) > 1.5 || Math.abs(d.h - p.box.h) > 1.5; };
+	const solid = (p: Pic) => p.parts[0].dataset.npSolid ? p.parts[0].dataset.npSolid === "yes" : p.parts[0].tagName === "VIDEO" || /^data:image\/(jpeg|avif|heic)|\.(jpe?g|avif|heic)([?#]|$)/i.test(p.src);
+	const round = (p: Pic) => parseFloat(css(p.where === "fig" ? p.el : p.parts[0]).borderTopLeftRadius) || 0;
+	const dims = (bg: HTMLElement) => bg.querySelector<HTMLElement>(":scope > .np-dim");
+
+	const travel = (x: Pic, y: Pic) => {
+		const same = x.src === y.src, p = x.box, q = y.box;
+		if (same && !cut(x) && !cut(y) && x.where !== "bg" && y.where !== "bg" && !!x.tint === !!y.tint && Math.abs(p.w / p.h / (q.w / q.h) - 1) < 0.03) {
+			// The same picture only has to be moved, which is the smoothest. If it is mirrored on one of the slides, it turns over on the way.
+			const k = p.w / (q.w || 1);
+			run(y.el, { translate: [`${p.x - q.x}px ${p.y - q.y}px`, "0px 0px"], scale: [`${x.flip === y.flip ? k : -k} ${p.h / (q.h || 1)}`, "1 1"], rotate: [turn(x.el), turn(y.el)], opacity: [see(x.el), see(y.el)], borderRadius: [px(round(x) / k), px(round(y))] });
+			// A shadow is scaled with its picture, so it starts out smaller or larger to look the same.
+			if (css(x.el).filter !== css(y.el).filter) run(y.el, { filter: [css(x.el).filter.replace(/(-?[\d.]+)px/g, (_, v) => px(v / k)), css(y.el).filter] });
+			if (y.tint) run(y.tint, { opacity: [see(x.tint!), see(y.tint)] });
+			hide(x.el);
+			return;
+		}
+		// Otherwise a frame goes from one to the other. What is in it is never stretched: it is cut differently, or one picture fades into the other.
+		const doc = b.ownerDocument, frame = doc.createElement("div"), photo = (solid(x) || x.where === "bg") && (solid(y) || y.where === "bg"), clip = same || photo || cut(x) || cut(y);
+		frame.style.cssText = `position:absolute;pointer-events:none;isolation:isolate;overflow:${clip ? "hidden" : "visible"};z-index:${y.where === "bg" ? 2 : y.where === "fig" ? "auto" : 4}`;
+		if (y.where === "fig") y.el.before(frame); else b.append(frame);
+		undo.push(() => frame.remove());
+		const box = (r: Rect) => ({ left: px(r.l), top: px(r.t), width: px(r.w), height: px(r.h) });
+		run(frame, [
+			{ ...box(rect(p)), borderRadius: px(round(x)), rotate: turn(x.el), opacity: see(x.el), filter: css(x.el).filter },
+			{ ...box(rect(q)), borderRadius: px(round(y)), rotate: turn(y.el), opacity: see(y.el), filter: css(y.el).filter },
+		]);
+		const inside = (r: Rect, f: Box) => box({ ...r, l: r.l - (f.x - f.w / 2), t: r.t - (f.y - f.h / 2) });
+		const fades = !same || !!x.tint !== !!y.tint || x.flip !== y.flip;
+		const put = (from: Pic, start: Rect, end: Rect, comes: boolean) => from.parts.forEach((e) => {
+			let copy: HTMLElement;
+			if (e.tagName === "IMG") { copy = doc.createElement("img"); (copy as HTMLImageElement).decoding = "sync"; (copy as HTMLImageElement).src = (e as HTMLImageElement).src; }
+			else if (e.tagName === "VIDEO") {
+				// A copy of a video would have to load first, so this is the frame that it shows now.
+				const v = e as HTMLVideoElement, c = doc.createElement("canvas");
+				c.width = Math.min(1280, v.videoWidth || 16);
+				c.height = Math.round((c.width * (v.videoHeight || 9)) / (v.videoWidth || 16));
+				try { c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height); } catch { /* There is nothing to see yet. */ }
+				copy = c;
+			} else copy = e.cloneNode(true) as HTMLElement;
+			const own = from.where === "fig" ? see(e) : "1";
+			copy.style.cssText = `position:absolute;margin:0;max-width:none;max-height:none;border-radius:0;object-fit:fill;opacity:${own};filter:${e.style.filter || "none"};${from.flip ? "scale:-1 1;" : ""}${fades ? "mix-blend-mode:plus-lighter" : ""}`;
+			frame.append(copy);
+			run(copy, [inside(start, p), inside(end, q)]);
+			if (fades) run(copy, { opacity: comes ? ["0", own] : [own, "0"] }, 0.15, 0.8, "linear");
+		});
+		if (fades) put(x, drawn(x), same ? drawn(y) : fitted(q, ratio(x), photo), false);
+		put(y, same ? drawn(x) : fitted(p, ratio(y), photo), drawn(y), true);
+		// The shade on a background comes and goes with it.
+		const dimA = x.where === "bg" ? dims(bgA) : null, dimB = y.where === "bg" ? dims(bgB) : null;
+		if (dimA || dimB) {
+			const shade = frame.appendChild(doc.createElement("div"));
+			shade.style.cssText = "position:absolute;inset:0;background:#000";
+			run(shade, { opacity: [dimA ? see(dimA) : "0", dimB ? see(dimB) : "0"] });
+			for (const d of [dimA, dimB]) if (d) hide(d);
+		}
+		for (const e of [x, y]) if (e.where === "bg") hide(e.el); else run(e.el, { opacity: ["0", "0"] });
+	};
 	/** Leaves or comes in over the nearest edge, or grows in place if it is in the middle. */
-	const outside = (f: Fig): Keyframe => {
+	const outside = (f: Pic): Keyframe => {
 		const W = b.offsetWidth, H = b.offsetHeight, { x, y, w, h } = f.box, way = [x + w / 2, W - x + w / 2, y + h / 2, H - y + h / 2], min = Math.min(...way), i = way.indexOf(min);
 		if (f.shape && w >= W * 0.98 && h >= H * 0.98) return { opacity: 0 };
-		if (min > 0.45 * (i < 2 ? W : H) + (i < 2 ? w : h) / 2) return { opacity: 0, scale: "0.6" };
+		if (f.where === "text" || min > 0.45 * (i < 2 ? W : H) + (i < 2 ? w : h) / 2) return { opacity: 0, scale: "0.7" };
 		return { translate: [`${-min}px 0px`, `${min}px 0px`, `0px ${-min}px`, `0px ${min}px`][i] };
 	};
-	const still = (f: Fig): Keyframe => ({ opacity: see(f.el), scale: "1", translate: "0px 0px" });
-	for (const f of figs(b)) {
-		// The same picture, or else the same name.
-		const n = figsA.findIndex((x) => x.key === f.key && x.shape === f.shape), old = n < 0 ? null : figsA.splice(n, 1)[0];
-		// A small picture that goes round from one end of the row to the other leaves on one side and comes in on the other.
-		if (old && old.slot * f.slot < 0) {
-			const off = (e: Fig) => ({ opacity: 0, translate: `${Math.sign(e.slot) * e.box.w * 2}px 0px` });
-			run(old.el, [still(old), off(old)], 0, 0.6);
-			run(f.el, [off(f), still(f)], 0.4, 1);
-			continue;
-		}
-		if (!old) { run(f.el, [{ ...still(f), ...outside(f) }, still(f)], 0.1, 1, "cubic-bezier(0.2, 0.7, 0.1, 1)"); continue; }
-		if (f.shape) {
-			const p = old.box, q = f.box, c = css(old.el), d = css(f.el);
-			run(f.el, { left: [px(p.x - p.w / 2), px(q.x - q.w / 2)], top: [px(p.y - p.h / 2), px(q.y - q.h / 2)], width: [px(p.w), px(q.w)], height: [px(p.h), px(q.h)], borderRadius: [c.borderRadius, d.borderRadius], backgroundColor: [c.backgroundColor, d.backgroundColor], opacity: [c.opacity, d.opacity], rotate: [turn(old.el), turn(f.el)] });
-			hide(old.el);
-			continue;
-		}
-		// A picture that is mirrored on one of the two slides turns over on the way.
-		const o = old.box, to = f.box, turned = old.el.matches(".is-flipped") === f.el.matches(".is-flipped") ? 1 : -1;
-		run(f.el, { translate: [`${o.x - to.x}px ${o.y - to.y}px`, "0px 0px"], scale: [`${turned * o.w / (to.w || 1)} ${o.h / (to.h || 1)}`, "1 1"], rotate: [turn(old.el), turn(f.el)] });
-		// A shadow is scaled with its picture, so it starts out smaller or larger to look the same.
-		run(f.el, { filter: [css(old.el).filter.replace(/(-?[\d.]+)px/g, (_, v) => px((v * f.box.w) / (old.box.w || 1))), css(f.el).filter] });
-		run(f.el, { opacity: [see(old.el), see(f.el)] });
-		hide(old.el);
-		if (old.src === f.src && !!old.tint === !!f.tint) { if (f.tint) run(f.tint, { opacity: [see(old.tint!), see(f.tint)] }); continue; }
-		// Another picture or colour: a copy of the old one travels along and fades.
-		const now = Array.from(f.el.children);
-		if (old.src !== f.src) now.forEach((e) => run(e, { opacity: ["0", css(e).opacity] }, 0.1, 0.7));
-		for (const e of Array.from(old.el.children)) {
-			const copy = f.el.appendChild(e.cloneNode(true) as HTMLElement);
-			copy.style.objectFit = "contain";
-			undo.push(() => copy.remove());
-			run(copy, { opacity: [css(e).opacity, "0"] }, 0.2, 0.8);
-		}
+	const still = (f: Pic): Keyframe => ({ opacity: see(f.el), scale: "1", translate: "0px 0px" });
+
+	const from = new Set(list(a, bgA, A)), to = new Set(list(b, bgB, B)), found: [Pic, Pic][] = [];
+	const match = (x: Pic, y: Pic) => { found.push([x, y]); from.delete(x); to.delete(y); };
+	const far = (x: Pic, y: Pic) => Math.hypot(x.box.x - y.box.x, x.box.y - y.box.y);
+	// Two backgrounds blend into each other as a whole.
+	const [backA, backB] = [from, to].map((s) => Array.from(s).find((e) => e.where === "bg"));
+	if (backA && backB) { from.delete(backA); to.delete(backB); }
+	// First what has the same name, then the same picture (the nearest one, if there are more), and then whatever took its place.
+	for (const test of [(x: Pic, y: Pic) => !!x.id && x.id === y.id, (x: Pic, y: Pic) => !!x.src && x.src === y.src]) for (const y of Array.from(to)) {
+		const x = Array.from(from).filter((e) => e.shape === y.shape && test(e, y)).sort((e, f) => far(e, y) - far(f, y))[0];
+		if (x) match(x, y);
 	}
-	for (const f of figsA) run(f.el, [still(f), { ...still(f), ...outside(f) }], 0, 0.9, "cubic-bezier(0.6, 0, 0.8, 0.3)");
+	const rest = (s: Set<Pic>) => Array.from(s).filter((e) => !e.shape && !e.id && see(e.el) !== "0");
+	// A photo and a figure without a background would only blur into each other.
+	for (const photo of [true, false]) {
+		const [restA, restB] = [from, to].map((s) => rest(s).filter((e) => (solid(e) || e.where === "bg") === photo));
+		// With a different number of pictures, the largest ones belong together.
+		if (restA.length !== restB.length) for (const l of [restA, restB]) l.sort((e, f) => f.box.w * f.box.h - e.box.w * e.box.h);
+		restB.slice(0, restA.length).forEach((y, i) => match(restA[i], y));
+	}
+
+	for (const [x, y] of found) {
+		if (x.slot * y.slot < 0) {
+			// Goes round from one end of the row to the other: it leaves on one side and comes in on the other.
+			const off = (e: Pic) => ({ opacity: 0, translate: `${Math.sign(e.slot) * e.box.w * 2}px 0px` });
+			run(x.el, [still(x), off(x)], 0, 0.6);
+			run(y.el, [off(y), still(y)], 0.4, 1);
+		} else if (y.shape) {
+			const p = rect(x.box), q = rect(y.box), c = css(x.el), d = css(y.el);
+			run(y.el, { left: [px(p.l), px(q.l)], top: [px(p.t), px(q.t)], width: [px(p.w), px(q.w)], height: [px(p.h), px(q.h)], borderRadius: [c.borderRadius, d.borderRadius], backgroundColor: [c.backgroundColor, d.backgroundColor], opacity: [c.opacity, d.opacity], rotate: [turn(x.el), turn(y.el)] });
+			hide(x.el);
+		} else travel(x, y);
+	}
+	for (const f of to) if (f.where !== "bg") run(f.el, [{ ...still(f), ...outside(f) }, still(f)], 0.1, 1, "cubic-bezier(0.2, 0.7, 0.1, 1)");
+	for (const f of from) if (f.where !== "bg") run(f.el, [still(f), { ...still(f), ...outside(f) }], 0, 0.9, "cubic-bezier(0.6, 0, 0.8, 0.3)");
 
 	const look = (s: HTMLElement, bg: HTMLElement) => { const c = css(bg), d = win.getComputedStyle(bg, "::before"); return [c.backgroundColor, c.backgroundImage, d.content, d.backgroundImage, bg.innerHTML].join(); };
 	if (look(a, bgA) !== look(b, bgB)) run(bgB, { opacity: [0, 1] }, 0, 0.9, "ease-in-out");

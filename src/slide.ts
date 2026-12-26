@@ -1,6 +1,6 @@
 import { App, Component, MarkdownRenderer } from "obsidian";
 import { Figures, isOff, statBars } from "./figures";
-import { isVideo, resolveMedia } from "./media";
+import { isSolid, isVideo, resolveMedia } from "./media";
 import { Slide, arrange } from "./parse";
 import { Look, slideLook } from "./settings";
 import { mimeFor } from "./util";
@@ -40,7 +40,7 @@ export class SlideView extends Component {
 		if (typeof props.class === "string") this.el.addClasses(props.class.split(/[\s,.]+/).filter(Boolean));
 		this.el.toggleClass("np-motion", this.look.motion);
 		this.background();
-		if (slide.figures.length || slide.select) this.figures = new Figures(app, this.el, slide, path);
+		if (slide.figures.length || slide.spotlight) this.figures = new Figures(app, this.el, slide, path);
 		this.content = this.el.createDiv({ cls: "np-content markdown-rendered" });
 		this.figures?.finish();
 		if (this.look.footer) this.el.createDiv({ cls: "np-footer", text: this.look.footer });
@@ -69,8 +69,8 @@ export class SlideView extends Component {
 	private async render() {
 		// Rendered while detached and added in one step: TikZJax loses diagrams that enter the page twice.
 		const layout = String(this.slide.props.layout || "auto");
-		const { select } = this.slide;
-		const { head, cells, kind } = select && select.pick >= 0 ? { head: "", cells: [select.before, select.after], kind: "select" } : arrange(this.slide.md, layout === "auto");
+		const { spotlight } = this.slide;
+		const { head, cells, kind } = spotlight && spotlight.pick >= 0 ? { head: "", cells: [spotlight.before, spotlight.after], kind: "spotlight" } : arrange(this.slide.md, layout === "auto");
 		const draw = (md: string, to: HTMLElement) => md.trim() ? MarkdownRenderer.render(this.app, md, to, this.path, this) : Promise.resolve();
 		if (kind === "stack") await draw(cells[0], this.content);
 		else {
@@ -83,7 +83,7 @@ export class SlideView extends Component {
 		// Something that is a block by itself gets a box around it, so that the free space can be measured.
 		this.blocks().filter((b) => b.matches(DRAWN)).forEach((b) => { const box = createDiv(); b.replaceWith(box); box.appendChild(b); });
 		const { bars } = this.slide.props;
-		if ((bars || select) && !isOff(bars)) statBars(this.content, bars);
+		if ((bars || spotlight) && !isOff(bars)) statBars(this.content, bars);
 		this.names();
 		this.captions();
 		this.findSteps();
@@ -104,6 +104,14 @@ export class SlideView extends Component {
 		seen.observe(this.content, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
 		this.register(() => { seen.disconnect(); window.cancelAnimationFrame(this.refit); this.el.remove(); });
 		for (const type of ["load", "loadedmetadata", "toggle"]) this.content.addEventListener(type, again, true);
+	}
+
+	/** Notes which pictures are photos and which are figures without a background, for the morph. */
+	private photos() {
+		this.el.querySelectorAll<HTMLImageElement>("img:not([data-np-solid])").forEach((img) => {
+			img.dataset.npSolid = "";
+			void isSolid(img.src).then((v) => { if (v !== null) img.dataset.npSolid = v ? "yes" : "no"; });
+		});
 	}
 
 	/** Puts the name from ^name on the block it belongs to, for the morph. */
@@ -154,6 +162,7 @@ export class SlideView extends Component {
 
 	/** Fixes links that Obsidian shows as broken pictures, and marks blocks that hold nothing but media. */
 	private prepare() {
+		this.photos();
 		this.content.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
 			const src = img.getAttribute("src") || "", vimeo = vimeoId(src);
 			if (vimeo) img.replaceWith(createEl("iframe", { cls: "external-embed", attr: { src: `https://player.vimeo.com/video/${vimeo}`, allow: "autoplay; fullscreen; picture-in-picture", allowfullscreen: "" } }));

@@ -29,6 +29,8 @@ export interface Look {
 	autoplay: boolean;
 	/** Seconds that a morph takes. */
 	time: number;
+	/** Allows layout=spotlight. A note can't turn it on. */
+	spotlight: boolean;
 }
 
 export interface ExportOptions {
@@ -51,7 +53,7 @@ export interface Settings extends Look {
 }
 
 export const DEFAULTS: Settings = {
-	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, time: 1.2, autoplayManim: false, folder: "Exports", waitSeconds: 60,
+	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, time: 1.2, spotlight: false, autoplayManim: false, folder: "Exports", waitSeconds: 60,
 	export: { format: "pptx", editable: true, handout: false, manim: "picture", scale: 1.5 },
 };
 
@@ -104,7 +106,7 @@ export function readSlides(note: string, look: Look): Slide[] {
 		const v = [all[k]].flat(3)[0];
 		if (v !== undefined && v !== null) defaults[k] = v === true ? true : String(v);
 	}
-	return parseSlides(note, look.speech, defaults);
+	return parseSlides(note, look.speech, defaults, look.spotlight);
 }
 
 export const slideLook = (look: Look, props: SlideProps): Look => applyLook(look, props);
@@ -116,7 +118,7 @@ export class PresenterSettingTab extends PluginSettingTab {
 		const el = this.containerEl, s = this.plugin.settings;
 		el.empty();
 		const save = () => { void this.plugin.saveSettings(); };
-		type Flag = "motion" | "steps" | "speech" | "numbers" | "progress" | "tools" | "autoplay" | "autoplayManim";
+		type Flag = "motion" | "steps" | "speech" | "numbers" | "progress" | "tools" | "autoplay" | "autoplayManim" | "spotlight";
 		const toggle = (key: Flag, name: string, desc = "") =>
 			new Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(s[key]).onChange((v) => { s[key] = v; save(); }));
 		const choose = <K extends "theme" | "transition" | "ratio" | "align">(key: K, options: Record<string, string>, name: string, desc = "") =>
@@ -124,7 +126,7 @@ export class PresenterSettingTab extends PluginSettingTab {
 
 		new Setting(el).setName("Look").setHeading();
 		choose("theme", THEMES, "Theme");
-		choose("transition", TRANSITIONS, "Transition", "“Morph” moves what two slides have in common from its old place to the new one.");
+		choose("transition", TRANSITIONS, "Transition", "“Morph” moves pictures and text from their place on one slide to their place on the next.");
 		new Setting(el).setName("Morph time").setDesc("Seconds that a morph takes.")
 			.addSlider((x) => x.setLimits(0.4, 3, 0.1).setValue(s.time).setDynamicTooltip().onChange((v) => { s.time = v; save(); }));
 		choose("ratio", RATIOS, "Slide shape", "“Fit the screen” also gives you upright slides on an upright phone. Exports then use 16:9.");
@@ -140,6 +142,9 @@ export class PresenterSettingTab extends PluginSettingTab {
 		new Setting(el).setName("Video and Manim").setHeading();
 		toggle("autoplay", "Play videos when their slide opens");
 		toggle("autoplayManim", "Play Manim scenes when their slide opens", "This runs the Python code in the note with access to your vault. Leave it off if you present notes from other people.");
+
+		new Setting(el).setName("Experimental").setHeading();
+		toggle("spotlight", "Spotlight layout", "Allows “layout=spotlight”: one large picture in the middle, and the pictures of the other slides in a row. It may still change.");
 
 		new Setting(el).setName("Export").setHeading();
 		new Setting(el).setName("Folder").setDesc("Leave empty to save next to the note.").addText((t) => t.setValue(s.folder).onChange((v) => { s.folder = v.trim(); save(); }));

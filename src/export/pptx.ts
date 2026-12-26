@@ -33,6 +33,35 @@ function fontFace(family: string): string {
 	return "Arial";
 }
 
+/**
+ * Names for the pictures of every slide. PowerPoint's Morph turns an object into the one with the same name on the next slide,
+ * so a picture keeps its name from slide to slide, and one that takes its place gets it too. This follows the rules in morph.ts.
+ */
+function pictureNames(sheets: HTMLElement[]): Map<Element, string> {
+	const out = new Map<Element, string>();
+	let count = 0, before: { e: HTMLElement; name: string }[] = [];
+	const idOf = (e: Element) => e.closest<HTMLElement>("[data-np-id]")?.dataset.npId || "", srcOf = (e: Element) => (e.matches("img") ? e : e.querySelector("img"))?.getAttribute("src") || "";
+	const isBg = (e: Element) => !!e.closest(".np-bg"), size = (e: HTMLElement) => e.offsetWidth * e.offsetHeight;
+	const solid = (e: Element) => { const i = e.matches("img") ? e as HTMLElement : e.querySelector<HTMLElement>("img"); return i?.dataset.npSolid ? i.dataset.npSolid === "yes" : /^data:image\/jpeg/.test(srcOf(e)); };
+	for (const sheet of sheets) {
+		const now = Array.from(sheet.querySelectorAll<HTMLElement>(".np-fig.is-img, .np-content img, .np-bg > img")).filter((e) => srcOf(e)), old = [...before], names = new Map<HTMLElement, string>();
+		const take = (e: HTMLElement, o: { e: HTMLElement; name: string }) => { names.set(e, o.name); old.splice(old.indexOf(o), 1); };
+		for (const test of [(x: Element, y: Element) => !!idOf(x) && idOf(x) === idOf(y), (x: Element, y: Element) => srcOf(x) === srcOf(y)])
+			for (const e of now) { const o = names.has(e) ? undefined : old.find((x) => test(x.e, e)); if (o) take(e, o); }
+		// Two backgrounds blend into each other as a whole.
+		const both = now.some(isBg) && before.some((o) => isBg(o.e)), free = (e: HTMLElement, photo: boolean) => !idOf(e) && !(both && isBg(e)) && (solid(e) || isBg(e)) === photo;
+		for (const photo of [true, false]) {
+			const l = now.filter((e) => !names.has(e) && free(e, photo)), r = old.filter((o) => free(o.e, photo));
+			if (l.length !== r.length) { l.sort((x, y) => size(y) - size(x)); r.sort((x, y) => size(y.e) - size(x.e)); }
+			l.slice(0, r.length).forEach((e, i) => take(e, r[i]));
+		}
+		for (const e of now) if (!names.has(e)) names.set(e, `!!picture ${++count}`);
+		names.forEach((name, e) => out.set(e, name));
+		before = now.map((e) => ({ e, name: names.get(e)! }));
+	}
+	return out;
+}
+
 const at = (b: Box, slack = 0) => ({ x: b.x * IN, y: b.y * IN, w: (b.w + slack) * IN, h: b.h * IN });
 
 export interface PptxInput { p: PageDoc; notes: string[]; media: Map<string, Media>; title: string; author: string; editable: boolean; scale: number; transitions: Pick<Look, "transition" | "time">[] }
@@ -50,11 +79,12 @@ export async function makePptx({ p, notes, media, title, author, editable, scale
 		freeCanvas(c);
 		return `data:image/${full ? "jpeg" : "png"};base64,${bufToBase64(bytes)}`;
 	};
+	const pictures = pictureNames(p.sheets);
 	for (let i = 0; i < p.sheets.length; i++) {
 		progress.check();
 		progress.set(`Making slide ${i + 1} of ${p.sheets.length}…`);
 		const slide = pptx.addSlide(), sheet = p.sheets[i];
-		if (editable) await new Editable(p, sheet, slide, media, draw, warn, scale).build();
+		if (editable) await new Editable(p, sheet, slide, media, draw, warn, scale, pictures).build();
 		else {
 			slide.addImage({ data: await draw(sheet), x: 0, y: 0, w: p.w * IN, h: p.h * IN });
 			sheet.querySelectorAll<HTMLElement>("[data-np-media]").forEach((e) => addMedia(slide, sheet, e, media, warn));
@@ -111,7 +141,7 @@ type Draw = (sheet: HTMLElement, pick?: Element[], box?: Box) => Promise<string>
 
 /** Rebuilds a slide from text boxes, tables and pictures, each where the browser put it. */
 class Editable {
-	constructor(private p: PageDoc, private sheet: HTMLElement, private slide: Slide, private media: Map<string, Media>, private draw: Draw, private warn: (s: string) => void, private scale: number) {}
+	constructor(private p: PageDoc, private sheet: HTMLElement, private slide: Slide, private media: Map<string, Media>, private draw: Draw, private warn: (s: string) => void, private scale: number, private pictures: Map<Element, string>) {}
 
 	private css = (e: Element, pseudo?: string) => this.p.win.getComputedStyle(e, pseudo);
 
@@ -125,10 +155,12 @@ class Editable {
 	private names = new Set<string>();
 	/** PowerPoint's Morph pairs objects on two slides that have the same name with !! in front. */
 	private name(e: Element): { objectName?: string } {
+		const picture = this.pictures.get(e);
+		if (picture) return { objectName: picture };
 		// The only formula or code on a slide most likely became the one on the next, even if it reads differently.
 		const kind = e.closest("pre") ? "code" : e.closest(".math-block, mjx-container[display=true]") ? "formula" : e.matches("svg") ? "diagram" : "";
 		// The texts next to a character change, but they stay in their place.
-		const col = e.parentElement?.matches(".is-select > .np-col") ? e.parentElement : null, spot = col && `text ${Array.from(col.parentElement!.children).indexOf(col) + 1}.${Array.from(col.children).indexOf(e) + 1}`;
+		const col = e.parentElement?.matches(".is-spotlight > .np-col") ? e.parentElement : null, spot = col && `text ${Array.from(col.parentElement!.children).indexOf(col) + 1}.${Array.from(col.children).indexOf(e) + 1}`;
 		const key = spot || e.closest<HTMLElement>("[data-np-id]")?.dataset.npId || kind || (e.getAttribute("alt") || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
 		if (!key || this.names.has(key)) return {};
 		this.names.add(key);
@@ -139,7 +171,7 @@ class Editable {
 		const bg = this.sheet.querySelector<HTMLElement>(".np-bg")!, cs = this.css(bg);
 		const plain = cs.backgroundImage === "none" && !bg.children.length && ["::before", "::after"].every((q) => /^(none|normal)$/.test(this.css(bg, q).content));
 		if (plain) this.slide.background = { color: color(cs.backgroundColor).hex };
-		else this.slide.addImage({ data: await this.draw(this.sheet, [bg]), x: 0, y: 0, w: this.p.w * IN, h: this.p.h * IN });
+		else this.slide.addImage({ data: await this.draw(this.sheet, [bg]), x: 0, y: 0, w: this.p.w * IN, h: this.p.h * IN, ...(bg.querySelector(":scope > img") ? this.name(bg.querySelector(":scope > img")!) : {}) });
 		for (const e of Array.from(this.sheet.querySelectorAll<HTMLElement>(".np-fig, .np-content, .np-footer, .np-number"))) { if (e.matches(".np-fig")) await this.figure(e); else await this.add(e); }
 	}
 
@@ -147,7 +179,7 @@ class Editable {
 	private async figure(e: HTMLElement) {
 		const cs = this.css(e), box = { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight }, seen = parseFloat(cs.opacity);
 		if (!seen || box.w < 1 || box.h < 1) return;
-		const key = `!!${(e.dataset.fig || "").replace(/^np-cast /, "").replace(/[<>&"']/g, "")}`, objectName = this.names.has(key) ? undefined : key;
+		const key = this.pictures.get(e) || `!!${(e.dataset.npId || e.dataset.fig || "shape").replace(/[<>&"']/g, "")}`, objectName = this.names.has(key) ? undefined : key;
 		this.names.add(key);
 		const rotate = ((parseFloat(cs.rotate) || 0) % 360 + 360) % 360, radius = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(box.w, box.h) / 2);
 		const imgs = Array.from(e.querySelectorAll<HTMLImageElement>("img")), img = imgs.reverse().find((i) => +this.css(i).opacity > 0);

@@ -39,14 +39,14 @@ What moves:
 | Text | Word by word, when the text is the same or mostly the same. It can change size, colour and place, and go from a list to a title |
 | Formulas | Sign by sign |
 | Code | Word by word, and the box grows with it |
-| Pictures and videos | The same file |
+| Pictures and videos | [Every one of them](movement.md#pictures), also when it is another picture |
 | Mermaid flowcharts | Boxes with the same text |
 | Other diagrams and Manim scenes | One on each slide: the old one turns into the new one |
-| Placed pictures and shapes | The same file, the same kind of shape, or the same `id` |
+| Shapes | The same kind, or the same `id` |
 | Bars | In order |
 | Backgrounds | One blends into the other |
 
-To choose where pictures are and let them fly, see [Movement](movement.md).
+More about pictures, and how to place them yourself: [Movement](movement.md).
 
 ### Tie two things together
 

@@ -67,25 +67,33 @@ Leave a blank line above `---`. Slides work without it, but Obsidian then shows 
 
 Turn on **Presenter tools** in the settings to get buttons for the pen, pointer, notes and timer. The speaker window needs desktop.
 
-## Movement
+## Morph
 
-![Robots that swap places: the large one shrinks into the row, and the next one grows out of it](docs/img/characters.gif)
+![Three photos in a row. One moves to the side, becomes the background, and turns into the next photo](docs/img/pictures.gif)
 
-This is `slide-layout: select`: one slide for each character, with a name, a picture and some numbers. [How to make it](docs/movement.md#character-select), or start from [demo-characters.md](demo-characters.md).
-
-For movement of your own, say where a picture is. If it is somewhere else on the next slide, it flies there:
+Add `slide-transition: morph` to the note. Every picture then moves from its place on one slide to its place on the next, or turns into the picture that comes after it. These are normal pictures in normal Markdown:
 
 ```markdown
 ---
 slide-transition: morph
 ---
-![[robot.png|x=66 y=22 h=66]]
+## Three places
+
+![[hills.jpg]] ![[lake.jpg]] ![[night.jpg]]
 
 ---
-![[robot.png|x=9 y=8 h=88 rotate=-6]]
+## The hills
+
+![[hills.jpg]]
+
+---
+%% slide bg=[[hills.jpg]] %%
+# The hills
 ```
 
-Text, formulas, code and flowcharts [move too](docs/motion.md#morph). **Duplicate this slide** is the quickest way to start.
+You can also [put pictures and shapes anywhere](docs/movement.md#put-a-picture-anywhere) and let them fly, turn and change colour. Text, formulas, code and flowcharts [move too](docs/motion.md#morph).
+
+**Duplicate this slide** is the quickest way to start. There is a demo in [demo-pictures.md](demo-pictures.md).
 
 ## Look
 

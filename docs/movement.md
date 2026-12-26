@@ -2,74 +2,46 @@
 
 A [morph](motion.md#morph) moves whatever two slides share. On this page you decide where things are, so you also decide how they move.
 
-## Character select
+## Pictures
 
-![Robots that swap places: the large one shrinks into the row, and the next one grows out of it](img/characters.gif)
+![Three photos in a row. One moves to the side, becomes the background, and turns into the next photo](img/pictures.gif)
 
-One picture stands in the middle. The others wait in a row, in one colour. With every slide the row turns, the next one steps forward, and the bars slide to their new values.
-
-Write one slide for each character:
+You don't have to do anything special. With `slide-transition: morph`, every picture on a slide moves to its place on the next one:
 
 ```markdown
 ---
-slide-layout: select
-slide-bg: "#f5b800"
-slide-band: "#0b6fc2"
-slide-theme: light
+slide-transition: morph
 ---
-# Choose your robot
+## Three places
 
----
-#### The workshop
-
-# Bolt
-
-Runs on lightning.
-
-![[bolt.png]]
-
-**Job:** Courier
-
-- Speed: 95%
-- Strength: 40%
+![[hills.jpg]] ![[lake.jpg]] ![[night.jpg]]
 
 ---
-#### The workshop
+## The hills
 
-# Dozer
+- Warm in the evening
 
-Moves mountains.
+![[hills.jpg]]
 
-![[dozer.png]]
-
-**Job:** Builder
-
-- Speed: 25%
-- Strength: 100%
+---
+%% slide bg=[[hills.jpg]] %%
+# The hills
 ```
 
-| On the slide | Becomes |
+| From one slide to the next | What happens |
 | --- | --- |
-| The first picture | The large character. The row is made from all the others |
-| Text above the picture | The left side |
-| Text below the picture | The right side |
-| A list of numbers, such as `80%` or `8/10` | Bars |
-| No picture at all | Everybody next to each other, for a title slide |
+| The same picture in another place or size | It moves there |
+| The same picture, now as the background, or the other way round | It grows to fill the screen, or shrinks out of it |
+| The same picture, cut in another way | The cut changes, and nothing is stretched |
+| Another picture | One moves and turns into the other. Photos turn into photos, and figures without a background into figures |
+| More pictures than before | The new ones grow in |
+| Fewer pictures | The ones that are left out fade away |
 
-PNG or WebP pictures without a background look best. It works for products, team members, planets or anything else.
+This works in text, columns, grids, tables and callouts, and for videos too. If the same picture is there more than once, the nearest ones belong together.
 
-| Property | On a slide | |
-| --- | --- | --- |
-| `slide-layout: select` | `layout=select` | Turns it on |
-| `slide-bg` | `bg` | Colour behind everything |
-| `slide-band` | `band` | Colour of the strip behind the character, or `none` |
-| `slide-tint` | `tint` | Colour of the small pictures, or `none` for their own colours. Without it they get the colour of the strip |
-| `slide-bars` | `bars` | A colour for the bars, or `false` for a normal list |
-| | `group` | A name. Characters with different names get separate rows |
+If the wrong two pictures turn into each other, give the right ones the same [name](motion.md#tie-two-things-together).
 
-Set these on every slide or once in the properties. For a normal slide in between, write `%% slide layout=auto %%`.
-
-Try [demo-characters.md](../demo-characters.md), and put in your own pictures.
+Try [demo-pictures.md](../demo-pictures.md).
 
 ## Put a picture anywhere
 
@@ -93,7 +65,7 @@ slide-transition: morph
 %% box x=0 y=0 w=42 h=100 color=navy %%
 ```
 
-The same picture on the next slide flies to its new place. It can grow, turn, turn over, fade and change colour on the way. Something that is new comes in over the nearest edge.
+On the next slide it can grow, turn, turn over, fade and change colour on the way. Something that is new comes in over the nearest edge.
 
 `x`, `y`, `w` and `h` are parts of the slide in percent: `x=50` starts in the middle. Numbers below 0 or above 100 are outside the slide, so things can wait there or be cut off.
 
@@ -105,7 +77,7 @@ The same picture on the next slide flies to its new place. It can grow, turn, tu
 | `opacity=0.5` | Half see-through |
 | `round=24` | Round corners |
 | `front` | In front of the text. Otherwise it is behind it |
-| `id=name` | Two pictures with the same name become each other, and so do a box and a circle |
+| `id=name` | Pictures with the same name become each other, and so do a box and a circle |
 
 Only for pictures:
 

@@ -32,6 +32,12 @@ An option without a value is on: `%% slide motion %%`. Put `=false` behind it to
 | [Play videos when their slide opens](media.md#video) | `slide-autoplay` | `autoplay` | on, off | off |
 | [Play Manim scenes when their slide opens](media.md#manim) | | | on, off | off |
 
+## Experimental
+
+| Setting | Values | At first |
+| --- | --- | --- |
+| [Spotlight layout](experimental.md#spotlight-layout) | on, off | off |
+
 ## Slides
 
 These have no setting. `bg`, `dim`, `layout`, `band`, `tint`, `bars` and `class` also work for a whole note, such as `slide-bg: teal`.
@@ -40,10 +46,10 @@ These have no setting. `bg`, `dim`, `layout`, `band`, `tint`, `bars` and `class`
 | --- | --- |
 | [`bg`](themes.md#backgrounds) | A colour, gradient, picture or video |
 | [`dim`](themes.md#backgrounds) | `0` to `1`, for a picture or video in `bg` |
-| [`layout`](slides.md#automatic-layouts) | `auto` `stack` `cover` `section` `center` `select` |
-| [`band`](movement.md#character-select) | A colour, or `none` |
-| [`tint`](movement.md#character-select) | A colour, or `none` |
-| [`group`](movement.md#character-select) | A name |
+| [`layout`](slides.md#automatic-layouts) | `auto` `stack` `cover` `section` `center`, and [`spotlight`](experimental.md) |
+| [`band`](experimental.md#spotlight-layout) | A colour, or `none` |
+| [`tint`](experimental.md#spotlight-layout) | A colour, or `none` |
+| [`group`](experimental.md#spotlight-layout) | A name |
 | [`bars`](movement.md#bars) | On, or a colour |
 | [`invert`](themes.md#invert) | Dark in a light talk, or light in a dark one |
 | [`class`](slides.md#your-own-css) | A CSS class |

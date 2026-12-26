@@ -282,6 +282,7 @@ export async function present(plugin: NotePresenterPlugin, file: TFile, line: nu
 	if (plugin.show) return;
 	const note = await noteText(plugin, file);
 	if (!parseSlides(note).length) { new Notice("This note has no slides yet. Write something, and put --- between slides."); return; }
+	if (!plugin.settings.spotlight && /^slides?-layout: *["']?(spotlight|select)\b|(%%|<!--)\s*\.?slide\b[^%>]*\blayout=["']?(spotlight|select)\b/mi.test(note)) new Notice("This note uses the spotlight layout, which is an experiment. You can turn it on in the settings of Note Presenter.", 8000);
 	plugin.show = new Show(plugin, file, note, line);
 	plugin.show.open();
 }
