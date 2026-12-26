@@ -4,7 +4,11 @@ import { Dot, Glow } from "./glow";
 const HANDS_OFF = ".np-ui, input, select, textarea, iframe, webview, .manim-live-stage.is-interactive";
 /** Here a tap is still a tap, and drawing starts once the pencil has moved. */
 const TAPPABLE = "a, button, [role=button], summary, video, audio, .manim-live, .callout.is-collapsible > .callout-title";
-const PALM_MS = 500, FADE = 1.4, COLOR = [1, 0.063, 0.25], HALO = 5, STRENGTH = 0.22;
+const PALM_MS = 500, COLOR = [1, 0.063, 0.25], HALO = 5, STRENGTH = 0.22;
+/** Seconds that a bit of ink fades, and how many of them come on top of its time. */
+const FADE = 2.4, AFTER = 1;
+/** A line goes this much slower than it was drawn, up to so many seconds, so that less of it is going at any moment. */
+const SLOWER = 0.4, SLOWER_MAX = 2;
 /** Time as seconds since the start, small enough for the graphics chip to be exact. "Never" is far away. */
 const START = performance.now(), NEVER = 1e6, seconds = (ms: number) => (ms - START) / 1000;
 
@@ -24,6 +28,10 @@ export class Ink {
 	/** Seconds that a bit of ink stays, and how many of them it fades. */
 	private life = 0;
 	private fades = FADE;
+	/** When the line was started, when its last point was made, and when that one is gone. */
+	private started = 0;
+	private made = 0;
+	private ends = 0;
 
 	/** `stay` gives the seconds that each bit of ink stays, Infinity for until the slide changes, or 0 if the pencil doesn't draw now. */
 	constructor(private root: HTMLElement, private stay: () => number) {
@@ -78,9 +86,10 @@ export class Ink {
 	private begin(e: PointerEvent) {
 		const life = Math.min(NEVER, this.stay());
 		// Otherwise the oldest piece would not be the first to go.
-		if (life !== this.life) this.clear();
+		if (life !== this.life) { this.clear(); this.ends = 0; }
 		this.life = life;
-		this.fades = Math.min(FADE, life * 0.6);
+		this.fades = Math.min(FADE, (life + AFTER) * 0.7);
+		this.started = seconds(performance.now());
 		try { this.root.setPointerCapture(this.id); } catch { /* Already lifted. */ }
 		this.last = this.mid = this.point(e);
 		this.glow.add(this.last, this.last);
@@ -89,7 +98,9 @@ export class Ink {
 
 	private point(e: PointerEvent, made = seconds(performance.now())): Dot {
 		const r = this.canvas.getBoundingClientRect();
-		return [e.clientX - r.left, e.clientY - r.top, 1.25 + 2.5 * (e.pressure || 0.5), made + this.life];
+		this.made = made;
+		this.ends = Math.max(this.ends, made + this.life + AFTER + Math.min(SLOWER_MAX, (made - this.started) * SLOWER));
+		return [e.clientX - r.left, e.clientY - r.top, 1.25 + 2.5 * (e.pressure || 0.5), this.ends];
 	}
 
 	/** Adds a curve from middle to middle, in straight pieces too short to notice. */
@@ -131,7 +142,7 @@ export class Ink {
 		if (!this.last) return;
 		const some = e.getCoalescedEvents?.() ?? [], all = some.length ? some : [e];
 		// Points come a few at a time. With one time for all of them, a line would fade in stripes.
-		const now = seconds(performance.now()), since = Math.max(this.last[3] - this.life, now - 0.05);
+		const now = seconds(performance.now()), since = Math.max(this.made, now - 0.05);
 		all.forEach((p, i) => this.line(this.point(p, since + ((now - since) * (i + 1)) / all.length)));
 		this.draw();
 	}
