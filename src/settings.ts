@@ -4,7 +4,7 @@ import { SlideProps, frontmatterLines } from "./parse";
 
 export const THEMES = { auto: "My Obsidian theme", light: "Light", dark: "Dark", paper: "Paper", chalk: "Chalkboard", aurora: "Aurora", neon: "Neon", poster: "Poster" };
 export const LIGHT: string[] = ["light", "paper"];
-export const TRANSITIONS = { none: "None", fade: "Fade", slide: "Slide", zoom: "Zoom", flip: "Flip" };
+export const TRANSITIONS = { none: "None", fade: "Fade", slide: "Slide", zoom: "Zoom", flip: "Flip", morph: "Morph" };
 export const RATIOS = { auto: "Fit the screen", "16:9": "16:9", "16:10": "16:10", "4:3": "4:3", "1:1": "1:1", "9:16": "9:16" };
 export const FORMATS = { pptx: "PowerPoint", pdf: "PDF", html: "Web page", png: "Images" };
 export const MANIM_EXPORT = { picture: "Last picture", video: "Video", none: "Leave out" };
@@ -41,7 +41,6 @@ export interface ExportOptions {
 }
 
 export interface Settings extends Look {
-	style: "minimal" | "maximal";
 	/** Not part of Look on purpose: a note must not be able to run its own code. */
 	autoplayManim: boolean;
 	folder: string;
@@ -49,13 +48,8 @@ export interface Settings extends Look {
 	export: ExportOptions;
 }
 
-export const PRESETS: Record<Settings["style"], Look> = {
-	minimal: { theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false },
-	maximal: { theme: "aurora", transition: "zoom", ratio: "auto", align: "center", motion: true, steps: true, speech: false, numbers: true, progress: true, footer: "", tools: true, autoplay: true },
-};
-
 export const DEFAULTS: Settings = {
-	style: "minimal", ...PRESETS.minimal, autoplayManim: false, folder: "Exports", waitSeconds: 60,
+	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, autoplayManim: false, folder: "Exports", waitSeconds: 60,
 	export: { format: "pptx", editable: true, handout: false, manim: "picture", scale: 1.5 },
 };
 
@@ -81,7 +75,7 @@ export function applyLook(look: Look, props: Record<string, unknown>): Look {
 	return out;
 }
 
-/** The look of a note: the settings, then its slide-style, then its other slide-* properties. */
+/** The look of a note: the settings, then its slide-* properties. */
 export function noteLook(settings: Settings, note: string): Look {
 	const props: Record<string, unknown> = {};
 	const n = frontmatterLines(note);
@@ -93,8 +87,7 @@ export function noteLook(settings: Settings, note: string): Look {
 			if (typeof props.ratio === "number") props.ratio = `${Math.floor(props.ratio / 60)}:${props.ratio % 60}`;
 		} catch { /* The properties are being edited. */ }
 	}
-	const style = String(props.style ?? "").toLowerCase();
-	return applyLook(style === "minimal" || style === "maximal" ? { ...PRESETS[style] } : settings, props);
+	return applyLook(settings, props);
 }
 
 export const slideLook = (look: Look, props: SlideProps): Look => applyLook(look, props);
@@ -112,17 +105,9 @@ export class PresenterSettingTab extends PluginSettingTab {
 		const choose = <K extends "theme" | "transition" | "ratio" | "align">(key: K, options: Record<string, string>, name: string, desc = "") =>
 			new Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange((v) => { s[key] = v as Settings[K]; save(); }));
 
-		new Setting(el).setName("Style").setDesc("Sets everything under “Look” in one go. You can still change each option afterwards.")
-			.addDropdown((d) => d.addOptions({ minimal: "Minimal", maximal: "Maximal" }).setValue(s.style).onChange((v) => {
-				s.style = v as Settings["style"];
-				Object.assign(s, PRESETS[s.style], { footer: s.footer, speech: s.speech });
-				save();
-				this.display();
-			}));
-
 		new Setting(el).setName("Look").setHeading();
 		choose("theme", THEMES, "Theme");
-		choose("transition", TRANSITIONS, "Transition");
+		choose("transition", TRANSITIONS, "Transition", "“Morph” moves what two slides have in common from its old place to the new one.");
 		choose("ratio", RATIOS, "Slide shape", "“Fit the screen” also gives you upright slides on an upright phone. Exports then use 16:9.");
 		choose("align", { center: "Centre", top: "Top" }, "Vertical position");
 		toggle("motion", "Motion", "Content moves in, and theme backgrounds are animated.");

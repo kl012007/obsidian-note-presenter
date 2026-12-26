@@ -1,4 +1,5 @@
 import { Editor, MarkdownView, Notice, Platform, Plugin, TFile } from "obsidian";
+import { parseSlides, slideAt } from "./parse";
 import { SAMPLE } from "./sample";
 import { PresenterSettingTab, Settings, DEFAULTS, loadSettings } from "./settings";
 import { Show, present } from "./show";
@@ -38,6 +39,16 @@ export default class NotePresenterPlugin extends Plugin {
 			const add = (text.trim() ? "\n\n" : "\n") + "---\n\n";
 			ed.replaceRange(add, at);
 			ed.setCursor(line + add.split("\n").length - 1, 0);
+		} });
+		this.addCommand({ id: "duplicate-slide", name: "Duplicate this slide", icon: "copy-plus", editorCallback: (ed: Editor) => {
+			// The quickest way to a morph: copy a slide, then change the copy.
+			const slides = parseSlides(ed.getValue()), s = slides[slideAt(slides, ed.getCursor().line)];
+			if (!s) return;
+			let last = Math.min(s.to, ed.lineCount()) - 1;
+			while (last > s.from && !ed.getLine(last).trim()) last--;
+			const text = ed.getRange({ line: s.from, ch: 0 }, { line: last, ch: ed.getLine(last).length }).trim();
+			ed.replaceRange(`\n\n---\n${text}`, { line: last, ch: ed.getLine(last).length });
+			ed.setCursor(last + 3, 0);
 		} });
 		this.addCommand({ id: "sample", name: "Create sample presentation", icon: "sparkles", callback: () => { void this.createSample(); } });
 

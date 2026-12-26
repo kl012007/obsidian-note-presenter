@@ -1,17 +1,21 @@
 import { Slide } from "../parse";
-import { Look } from "../settings";
+import { morph } from "../morph";
+import { Look, slideLook } from "../settings";
 import { bufToBase64, escapeHtml } from "../util";
 import { PageDoc } from "./page";
 import { Media } from "./snapshot";
 
 /** Runs inside the exported page. It is turned into text, so it can't use anything from outside. */
-function player() {
+function player(morph: (a: HTMLElement, b: HTMLElement, ms: number, onEnd: () => void) => () => void) {
 	const root = document.querySelector<HTMLElement>(".np-doc")!, sheets = Array.from(root.children) as HTMLElement[], count = document.querySelector(".np-web-count")!;
 	const w = +root.dataset.w!, h = +root.dataset.h!, stepsOf = (s: HTMLElement) => Array.from(s.querySelectorAll<HTMLElement>("[data-step]"));
-	let now = -1, step = 0;
+	let now = -1, step = 0, stop: (() => void) | null = null;
 	const reveal = () => stepsOf(sheets[now]).forEach((e, i) => e.classList.toggle("np-hidden", i >= step));
 	const go = (i: number, end = false) => {
 		if (i < 0 || i >= sheets.length) return;
+		stop?.();
+		const old = i === now ? undefined : sheets[now], morphs = !!old && sheets[i < now ? now : i].hasAttribute("data-morph");
+		root.classList.toggle("np-web-fade", !!old && !morphs && sheets[i < now ? now : i].hasAttribute("data-fade"));
 		sheets.forEach((s, n) => {
 			s.classList.toggle("is-shown", n === i);
 			s.querySelectorAll("video").forEach((v) => { if (n !== i) v.pause(); else if (v.hasAttribute("data-auto")) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); });
@@ -21,6 +25,10 @@ function player() {
 		step = end ? stepsOf(sheets[i]).length : 0;
 		reveal();
 		count.textContent = `${i + 1} / ${sheets.length}`;
+		if (old && morphs) {
+			old.classList.add("is-old");
+			stop = morph(old.firstElementChild as HTMLElement, sheets[i].firstElementChild as HTMLElement, 900, () => { stop = null; old.classList.remove("is-old"); });
+		}
 		history.replaceState(null, "", `#${i + 1}`);
 	};
 	const next = () => { if (step < stepsOf(sheets[now]).length) { step++; reveal(); } else go(now + 1); };
@@ -71,6 +79,7 @@ html, body { height: 100% !important; overflow: hidden !important; background: #
 .np-doc { position: fixed !important; left: 50%; top: 50%; transform-origin: center; touch-action: pan-y; }
 .np-doc > .np-sheet { position: absolute !important; inset: 0; overflow: visible !important; visibility: hidden; opacity: 0; }
 .np-doc > .np-sheet.is-shown { visibility: visible; opacity: 1; }
+.np-doc > .np-sheet.is-old { visibility: visible; opacity: 1; pointer-events: none; }
 .np-web-fade > .np-sheet { transition: opacity .3s, visibility .3s !important; }
 .np-doc .np-hidden { opacity: 0; }
 .np-web-count { position: fixed; right: 12px; bottom: 8px; font: 12px system-ui, sans-serif; color: #888; mix-blend-mode: difference; }
@@ -90,7 +99,10 @@ export function makeHtml(p: PageDoc, slides: Slide[], look: Look, media: Map<str
 	root.dataset.h = String(p.h);
 	root.style.width = p.w + "px";
 	root.style.height = p.h + "px";
-	root.classList.toggle("np-web-fade", look.transition !== "none");
+	Array.from(root.children).forEach((s, i) => {
+		const { transition } = slideLook(look, slides[i].props);
+		if (transition !== "none") s.setAttribute(transition === "morph" ? "data-morph" : "data-fade", "");
+	});
 	root.querySelectorAll<HTMLElement>("[data-np-media]").forEach((e) => {
 		const m = media.get(e.dataset.npMedia!)!, size = e.getAttribute("style") || "";
 		if (m.data || (m.url && m.mime)) {
@@ -132,7 +144,7 @@ ${(p.css + WEB_CSS + `\n@media print { @page { size: ${p.w}px ${p.h}px; } }`).re
 <body class="${escapeHtml(body.className)}" style="${style}">
 ${root.outerHTML}
 <div class="np-web-count"></div>
-<script>(${player.toString().replace(/<\/script/gi, "<\\/script")})();</script>
+<script>(${player.toString().replace(/<\/script/gi, "<\\/script")})(${morph.toString().replace(/<\/script/gi, "<\\/script")});</script>
 </body>
 </html>
 `;

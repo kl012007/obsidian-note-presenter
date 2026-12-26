@@ -1,0 +1,63 @@
+# All options
+
+Most options can be set in three places. The last one wins.
+
+1. **Settings:** for all notes.
+2. **Properties:** for one note, with `slide-` in front, such as `slide-theme: paper`.
+3. **Comment:** for one slide, such as `%% slide theme=neon transition=zoom %%`. `<!-- slide … -->` works too.
+
+An option without a value is on: `%% slide motion %%`. Put `=false` behind it to turn it off. Use quotes around values with spaces.
+
+## Look
+
+| Setting | In the note | On a slide | Values | At first |
+| --- | --- | --- | --- | --- |
+| [Theme](themes.md) | `slide-theme` | `theme` | `auto` `light` `dark` `paper` `chalk` `aurora` `neon` `poster` | `auto` |
+| [Transition](motion.md#transitions) | `slide-transition` | `transition` | `none` `fade` `slide` `zoom` `flip` `morph` | `fade` |
+| [Slide shape](themes.md#slide-shape) | `slide-ratio` | | `auto` `"16:9"` `"16:10"` `"4:3"` `"1:1"` `"9:16"` | `auto` |
+| [Vertical position](slides.md#automatic-layouts) | `slide-align` | `align` | `center` `top` | `center` |
+| [Motion](motion.md#motion) | `slide-motion` | `motion` | on, off | off |
+| [Show lists one item at a time](motion.md#one-item-at-a-time) | `slide-steps` | `steps` | on, off | off |
+| [Speech mode](slides.md#speech-mode) | `slide-speech` | | on, off | off |
+| [Slide numbers](presenting.md#what-is-on-screen) | `slide-numbers` | `numbers` | on, off | off |
+| [Progress bar](presenting.md#what-is-on-screen) | `slide-progress` | | on, off | off |
+| [Presenter tools](presenting.md#what-is-on-screen) | `slide-tools` | | on, off | off |
+| [Footer](presenting.md#what-is-on-screen) | `slide-footer` | `footer` | Text | None |
+
+## Video and Manim
+
+| Setting | In the note | On a slide | Values | At first |
+| --- | --- | --- | --- | --- |
+| [Play videos when their slide opens](media.md#video) | `slide-autoplay` | `autoplay` | on, off | off |
+| [Play Manim scenes when their slide opens](media.md#manim) | | | on, off | off |
+
+## Only on a slide
+
+| Option | Values |
+| --- | --- |
+| [`bg`](themes.md#backgrounds) | A colour, gradient, picture or video |
+| [`dim`](themes.md#backgrounds) | `0` to `1`, for a picture or video in `bg` |
+| [`layout`](slides.md#automatic-layouts) | `auto` `stack` `cover` `section` `center` |
+| [`invert`](themes.md#invert) | Dark in a light talk, or light in a dark one |
+| [`class`](slides.md#your-own-css) | A CSS class |
+
+## Export
+
+| Setting | Values | At first |
+| --- | --- | --- |
+| [Folder](export.md#in-the-settings) | A folder in your vault | `Exports` |
+| [Wait for diagrams](export.md#in-the-settings) | 10 to 300 seconds | 60 |
+
+The export window has its own [options](export.md#options), and remembers them.
+
+## Commands
+
+| Command | |
+| --- | --- |
+| Present note | Starts at the first slide |
+| Present from the current slide | Starts where the cursor is |
+| Open slide preview | Shows the slide you are writing |
+| Insert new slide | Adds `---` below the cursor |
+| Duplicate this slide | Copies the slide the cursor is in |
+| Export slides… | Opens the export window |
+| Create sample presentation | Makes a note that shows what is possible |

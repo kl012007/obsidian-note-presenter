@@ -1,6 +1,6 @@
 # Note Presenter
 
-An Obsidian plugin that presents a note as slides, on mobile and desktop. Everything stays in one `.md` file, with `---` between slides. It is plain by default, and you can turn it up as far as you like.
+An Obsidian plugin that presents a note as slides, on mobile and desktop. Everything stays in one `.md` file, with `---` between slides. Whatever two slides have in common can morph from one to the next.
 
 Works with math, Mermaid, TikZ, [Manim Live](https://github.com/kl012007/obsidian-manim-live), video files, YouTube and Vimeo. Exports to PowerPoint, PDF, HTML and images.
 
@@ -43,6 +43,7 @@ You don't lay out slides yourself. A title alone becomes a cover, a heading alon
 | `***` | A new column |
 | `+ item` | A list item that waits for a tap |
 | `%% text %%` | Speaker notes |
+| `## Title ^name` | A name that [ties two blocks together](docs/motion.md#tie-two-things-together) in a morph |
 | `![[clip.mp4]]` | A video from your vault |
 | `![](https://www.youtube.com/watch?v=…)` | A YouTube or Vimeo video |
 | Text right under a picture | Its caption |
@@ -66,42 +67,37 @@ Leave a blank line above `---`. Slides work without it, but Obsidian then shows 
 
 Turn on **Presenter tools** in the settings to get buttons for the pen, pointer, notes and timer. The speaker window needs desktop.
 
-## Minimal or maximal
+## Morph
 
-**Minimal** follows your Obsidian theme and shows only your content. **Maximal** adds animated backgrounds, bigger transitions, steps, numbers, a progress bar and presenter tools. Choose one in the settings and change any part of it.
+![Words, a formula, code and a diagram moving from one slide to the next](docs/img/morph.gif)
+
+With `slide-transition: morph`, whatever is on two slides in a row moves from its old place to the new one: words, formulas, code, pictures and flowcharts. **Duplicate this slide** is the quickest way to make one. [More about morph](docs/motion.md#morph)
+
+## Look
+
+![The seven themes](docs/img/themes.png)
 
 - **Themes:** `auto`, `light`, `dark`, `paper`, `chalk`, `aurora`, `neon`, `poster`
-- **Transitions:** `none`, `fade`, `slide`, `zoom`, `flip`
+- **Transitions:** `none`, `fade`, `slide`, `zoom`, `flip`, `morph`
+- **Backgrounds:** a colour, gradient, picture or video
+- **Motion:** content that moves in, and gradients that drift
 
-A note can have its own look through its properties:
-
-```yaml
-slide-style: maximal
-slide-theme: chalk
-slide-transition: slide
-slide-ratio: "16:9"
-slide-footer: Physics 101
-```
-
-`slide-align`, `slide-motion`, `slide-steps`, `slide-speech`, `slide-numbers`, `slide-progress`, `slide-tools` and `slide-autoplay` work too.
-
-So can a single slide, with a comment anywhere in it:
+Slides are plain at first and follow your Obsidian theme. Change that for all notes in the settings, for one note in its properties, or for one slide in a comment:
 
 ```markdown
-%% slide theme=neon transition=zoom %%
-%% slide bg=[[photo.jpg]] dim=0.4 %%
-%% slide invert %%
+---
+slide-theme: chalk
+slide-transition: slide
+slide-footer: Physics 101
+---
+# My talk
+
+---
+%% slide theme=aurora motion %%
+## Only this slide
 ```
 
-| Setting | Values |
-| --- | --- |
-| `theme`, `transition` | As above |
-| `bg`, `dim` | A colour, picture or video, and how much to darken it, from 0 to 1 |
-| `layout` | `auto`, `stack`, `cover`, `section`, `center` |
-| `align` | `center`, `top` |
-| `invert` | Light on dark, or the other way round |
-| `motion`, `steps`, `autoplay` | On, or `=false` for off |
-| `footer`, `class` | Text, and a CSS class for your own snippets |
+Every option is explained in the [docs](docs/README.md), with [all of them in one table](docs/options.md).
 
 ### Speech mode
 
@@ -128,7 +124,7 @@ Manim scenes are exported as their last picture or, for PowerPoint and web pages
 
 ## Limits
 
-- PowerPoint gets math and diagrams as pictures, and has no animations or steps.
+- PowerPoint gets math and diagrams as pictures. It keeps transitions and morph, but not steps or motion.
 - YouTube and Vimeo videos need the internet. Exports show them as a link or a player, not as a file.
 - Manim video needs a device that can encode H.264. Others get the picture.
 - Phones may keep a video silent until you tap it.

@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
+import { Look } from "../settings";
 import { bufToBase64, Progress } from "../util";
 import { PageDoc } from "./page";
 import { Box, boxOf, canvasBytes, drawSheet, freeCanvas } from "./raster";
@@ -39,9 +40,9 @@ function fontFace(family: string): string {
 
 const at = (b: Box, slack = 0) => ({ x: b.x * IN, y: b.y * IN, w: (b.w + slack) * IN, h: b.h * IN });
 
-export interface PptxInput { p: PageDoc; notes: string[]; media: Map<string, Media>; title: string; author: string; editable: boolean; scale: number }
+export interface PptxInput { p: PageDoc; notes: string[]; media: Map<string, Media>; title: string; author: string; editable: boolean; scale: number; transitions: Look["transition"][] }
 
-export async function makePptx({ p, notes, media, title, author, editable, scale }: PptxInput, progress: Progress, warn: (s: string) => void): Promise<Blob> {
+export async function makePptx({ p, notes, media, title, author, editable, scale, transitions }: PptxInput, progress: Progress, warn: (s: string) => void): Promise<Blob> {
 	const pptx = new PptxGenJS();
 	pptx.defineLayout({ name: "deck", width: p.w * IN, height: p.h * IN });
 	pptx.layout = "deck";
@@ -71,15 +72,28 @@ export async function makePptx({ p, notes, media, title, author, editable, scale
 		if (notes[i]) slide.addNotes(notes[i]);
 	}
 	progress.set("Saving…");
-	return tidy(await pptx.write({ outputType: "arraybuffer" }) as ArrayBuffer);
+	return tidy(await pptx.write({ outputType: "arraybuffer" }) as ArrayBuffer, transitions);
 }
 
-/** The library repeats the paragraph settings before every run, which the file format does not allow. */
-async function tidy(data: ArrayBuffer): Promise<Blob> {
+const P14 = 'xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"';
+/** Newer effects are wrapped, so that older programs show a fade in their place. */
+const newer = (needs: string, ns: string, effect: string, ms: number) => `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${ns} Requires="${needs}"><p:transition spd="slow" ${P14} p14:dur="${ms}">${effect}</p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+const TRANSITION: Record<Look["transition"], string> = {
+	none: "",
+	fade: '<p:transition spd="med"><p:fade/></p:transition>',
+	slide: '<p:transition spd="med"><p:push dir="l"/></p:transition>',
+	zoom: '<p:transition spd="med"><p:zoom dir="in"/></p:transition>',
+	flip: newer("p14", P14, '<p14:flip dir="l"/>', 800).replace(`${P14} p14:dur`, "p14:dur"),
+	morph: newer("p159", 'xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main"', '<p159:morph option="byWord"/>', 1200),
+};
+
+/** Adds the transitions. The library also repeats the paragraph settings before every run, which the file format does not allow. */
+async function tidy(data: ArrayBuffer, transitions: Look["transition"][]): Promise<Blob> {
 	const zip = await JSZip.loadAsync(data);
 	for (const f of zip.file(/^ppt\/slides\/slide\d+\.xml$/)) {
 		const xml = await f.async("string");
-		zip.file(f.name, xml.replace(/(<\/a:r>|<a:br\/>)<a:pPr\b[^>]*?(?:\/>|>.*?<\/a:pPr>)/gs, "$1"));
+		const effect = TRANSITION[transitions[Number(/(\d+)\.xml$/.exec(f.name)![1]) - 1] || "none"];
+		zip.file(f.name, xml.replace(/(<\/a:r>|<a:br\/>)<a:pPr\b[^>]*?(?:\/>|>.*?<\/a:pPr>)/gs, "$1").replace("</p:clrMapOvr>", (s) => s + effect));
 	}
 	return zip.generateAsync({ type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
 }
@@ -110,6 +124,17 @@ class Editable {
 		const c = color(css), back = color(this.css(this.sheet.querySelector(".np-bg")!).backgroundColor);
 		const mix = (i: number) => { const n = (h: string) => parseInt(h.slice(i, i + 2), 16); return Math.round(n(c.hex) + (n(back.hex) - n(c.hex)) * c.clear / 100).toString(16).padStart(2, "0"); };
 		return (mix(0) + mix(2) + mix(4)).toUpperCase();
+	}
+
+	private names = new Set<string>();
+	/** PowerPoint's Morph pairs objects on two slides that have the same name with !! in front. */
+	private name(e: Element): { objectName?: string } {
+		// The only formula or code on a slide most likely became the one on the next, even if it reads differently.
+		const kind = e.closest("pre") ? "code" : e.closest(".math-block, mjx-container[display=true]") ? "formula" : e.matches("svg") ? "diagram" : "";
+		const key = e.closest<HTMLElement>("[data-np-id]")?.dataset.npId || kind || (e.getAttribute("alt") || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
+		if (!key || this.names.has(key)) return {};
+		this.names.add(key);
+		return { objectName: `!!${key.replace(/[<>&"']/g, "")}` };
 	}
 
 	async build() {
@@ -144,7 +169,7 @@ class Editable {
 		const b = boxOf(this.sheet, e.matches(".math, mjx-container") ? e.querySelector("mjx-math") || e : e), pad = 3;
 		const x = Math.max(0, Math.floor(b.x - pad)), y = Math.max(0, Math.floor(b.y - pad));
 		const box = { x, y, w: Math.min(this.p.w - x, Math.ceil(b.w + pad * 2)), h: Math.min(this.p.h - y, Math.ceil(b.h + pad * 2)) };
-		if (box.w > 0 && box.h > 0) this.slide.addImage({ data: await this.draw(this.sheet, [e], box), ...at(box), altText: e.getAttribute("alt") || e.textContent?.trim().slice(0, 200) || undefined });
+		if (box.w > 0 && box.h > 0) this.slide.addImage({ data: await this.draw(this.sheet, [e], box), ...at(box), ...this.name(e), altText: e.getAttribute("alt") || e.textContent?.trim().slice(0, 200) || undefined });
 	}
 
 	/** The background and the side line of callouts, quotes and code. */
@@ -224,7 +249,7 @@ class Editable {
 		// Fonts differ a little between computers. Extra width keeps a full line from wrapping.
 		const slack = Math.min(b.w * 0.06, this.p.w - b.x - b.w);
 		const shift = align === "center" ? slack / 2 : align === "right" ? slack : 0;
-		this.slide.addText(runs, { ...at({ ...b, x: b.x - shift }, slack), margin: 0, align, valign: "top", lineSpacing: this.lineHeight(e), fit: "shrink", rtlMode: this.css(e).direction === "rtl" });
+		this.slide.addText(runs, { ...at({ ...b, x: b.x - shift }, slack), ...this.name(e), margin: 0, align, valign: "top", lineSpacing: this.lineHeight(e), fit: "shrink", rtlMode: this.css(e).direction === "rtl" });
 	}
 
 	private simpleList = (e: HTMLElement) => !e.querySelector(PICTURES + ", pre, table, blockquote, .callout, video") && e.offsetHeight > 0;
@@ -254,7 +279,7 @@ class Editable {
 		walk(e, 0);
 		void last;
 		if (!runs.length) return;
-		this.slide.addText(runs, { ...at(box, Math.min(box.w * 0.04, this.p.w - box.x - box.w)), margin: 0, valign: "top", align: this.align(e), fit: "shrink" });
+		this.slide.addText(runs, { ...at(box, Math.min(box.w * 0.04, this.p.w - box.x - box.w)), ...this.name(e), margin: 0, valign: "top", align: this.align(e), fit: "shrink" });
 	}
 
 	private table(e: HTMLTableElement, box: Box) {

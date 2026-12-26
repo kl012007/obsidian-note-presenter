@@ -1,10 +1,12 @@
 import { App, Component } from "obsidian";
+import { morph } from "./morph";
 import { Slide } from "./parse";
 import { Look } from "./settings";
 import { SlideView } from "./slide";
 
 /** Slides that stay loaded on each side of the current one. */
 const KEEP = 2;
+const MORPH_MS = 900;
 
 /** The size of a slide in its own pixels. The short side is always 720, so text has the same size in any shape. */
 export function slideSize(ratio: string, w = 16, h = 9): { w: number; h: number } {
@@ -22,6 +24,7 @@ export class Deck extends Component {
 	scale = 1;
 	private views = new Map<number, SlideView>();
 	private look!: Look;
+	private endMorph: (() => void) | null = null;
 
 	constructor(private app: App, readonly host: HTMLElement, private path: string, private live: { manim: boolean; onChange: () => void }) {
 		super();
@@ -32,18 +35,18 @@ export class Deck extends Component {
 	onload() {
 		const o = new ResizeObserver(() => this.resize());
 		o.observe(this.host);
-		this.register(() => o.disconnect());
+		this.register(() => { this.endMorph?.(); o.disconnect(); });
 	}
 
 	/** Replaces the slides, and keeps the ones that did not change as they are. */
 	set(slides: Slide[], look: Look) {
+		this.endMorph?.();
 		const step = this.current?.step ?? 0;
 		const same = this.look && JSON.stringify(look) === JSON.stringify(this.look);
 		const key = (s?: Slide) => s && s.md + "\0" + JSON.stringify(s.props);
 		for (const [i, v] of this.views) if (!same || key(slides[i]) !== key(v.slide)) this.drop(i);
 		this.slides = slides;
 		this.look = look;
-		this.host.dataset.transition = look.transition;
 		this.resize();
 		if (this.index >= 0) this.go(Math.min(this.index, slides.length - 1), { step, instant: true });
 	}
@@ -73,6 +76,7 @@ export class Deck extends Component {
 		if (!this.slides.length) { this.index = -1; this.live.onChange(); return; }
 		i = Math.max(0, Math.min(i, this.slides.length - 1));
 		const before = this.current, back = i < this.index;
+		this.endMorph?.();
 		const next = this.view(i);
 		this.index = i;
 		next.showSteps(step);
@@ -82,15 +86,24 @@ export class Deck extends Component {
 			if (before) {
 				before.leave();
 				before.el.removeClass("is-active");
-				if (!instant) this.animate(before.el, "np-out");
 			}
-			if (!instant && before) this.animate(next.el, "np-in");
+			// The slide that comes in decides. On the way back it is the one that leaves, so that it plays in reverse.
+			const wish = instant || !before ? "none" : (back ? before : next).look.transition;
+			// A slide that is still being rendered has nothing to move yet.
+			const morphs = wish === "morph" && next.el.isConnected && before!.el.isConnected;
+			this.host.dataset.transition = wish === "morph" && !morphs ? "fade" : wish;
+			next.el.toggleClass("np-morphed", morphs);
 			next.el.addClass("is-active");
+			if (morphs) {
+				const old = before!.el;
+				old.addClass("np-out");
+				this.endMorph = morph(old, next.el, MORPH_MS, () => { this.endMorph = null; old.removeClass("np-out"); });
+			} else if (before && !instant) { this.animate(before.el, "np-out"); this.animate(next.el, "np-in"); }
 			next.enter(this.live.manim);
 		} else if (!next.el.hasClass("is-active")) { next.el.addClass("is-active"); next.enter(this.live.manim); }
 		// Have the neighbours ready, so that TikZ does not have to be waited for.
 		for (const n of [i + 1, i - 1]) if (this.slides[n]) this.view(n);
-		for (const n of Array.from(this.views.keys())) if (Math.abs(n - i) > KEEP) this.drop(n);
+		for (const n of Array.from(this.views.keys())) if (Math.abs(n - i) > KEEP && this.views.get(n) !== before) this.drop(n);
 		this.live.onChange();
 	}
 
@@ -118,6 +131,7 @@ export class Deck extends Component {
 	resize() {
 		const W = this.host.clientWidth, H = this.host.clientHeight;
 		if (!W || !H || !this.look) return;
+		this.endMorph?.();
 		const { w, h } = this.logical();
 		this.scale = Math.min(W / w, H / h);
 		const s = this.stage.style;

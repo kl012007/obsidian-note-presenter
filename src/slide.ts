@@ -86,6 +86,7 @@ export class SlideView extends Component {
 		}
 		// Something that is a block by itself gets a box around it, so that the free space can be measured.
 		this.blocks().filter((b) => b.matches(DRAWN)).forEach((b) => { const box = createDiv(); b.replaceWith(box); box.appendChild(b); });
+		this.names();
 		this.captions();
 		this.findSteps();
 		this.parent.appendChild(this.el);
@@ -96,11 +97,24 @@ export class SlideView extends Component {
 		const seen = new MutationObserver((all) => {
 			// Some diagrams get their style again after they are drawn, which drops the size they had here.
 			const lost = (e: Node) => e instanceof SVGSVGElement && !!e.closest(".np-media") && !e.closest(".manim-live") && !e.closest(ICON) && !e.parentElement?.closest("svg") && !e.style.width;
-			if (all.some((m) => m.type === "childList" || lost(m.target))) again();
+			// The morph wraps words for a moment, which changes nothing about the layout.
+			const words = (m: MutationRecord) => [...Array.from(m.addedNodes), ...Array.from(m.removedNodes)].every((n) => n.nodeType === 3 || (n as HTMLElement).className === "np-words");
+			if (all.some((m) => m.type === "childList" ? !words(m) : lost(m.target))) again();
 		});
 		seen.observe(this.content, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
 		this.register(() => { seen.disconnect(); window.cancelAnimationFrame(this.refit); this.el.remove(); });
 		for (const type of ["load", "loadedmetadata", "toggle"]) this.content.addEventListener(type, again, true);
+	}
+
+	/** Puts the name from ^name on the block it belongs to, for the morph. */
+	private names() {
+		this.content.querySelectorAll<HTMLElement>(".np-id").forEach((s) => {
+			const name = /np-id-([\w-]+)/.exec(s.className)?.[1] || "", p = s.closest<HTMLElement>("li, p, h1, h2, h3, h4, h5, h6, td, th") || s.parentElement!;
+			s.remove();
+			const alone = !p.textContent?.trim() && !p.querySelector(DRAWN), e = alone ? p.previousElementSibling as HTMLElement | null : p;
+			if (alone) p.remove();
+			if (e) e.dataset.npId = name;
+		});
 	}
 
 	/** Text right under or above a picture, without a blank line in between, is its caption. */

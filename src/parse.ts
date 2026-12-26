@@ -71,8 +71,13 @@ function takeComments(src: string): { md: string; notes: string; props: SlidePro
 /** `+` bullets appear one at a time. The marker survives rendering as an empty span. */
 export const STEP = '<span class="np-step"></span>';
 
+/** `^name` after a block, as in Obsidian's block links, ties it to the block with that name on the next slide. */
+const NAME = /(^|\s)\^([\w-]+)[ \t]*$/;
+const NAME_ONLY = /^\s*\^[\w-]+\s*$/;
+
 function markSteps(md: string): string {
 	const lines = md.split("\n");
+	eachLine(lines, 0, (line, i) => { lines[i] = line.replace(NAME, (_, gap: string, name: string) => `${gap}<span class="np-id np-id-${name}"></span>`); });
 	eachLine(lines, 0, (line, i) => {
 		const m = /^([ \t]*)\+([ \t]+)(\S.*)$/.exec(line);
 		if (m) lines[i] = `${m[1]}-${m[2]}${m[3]} ${STEP}`;
@@ -80,7 +85,7 @@ function markSteps(md: string): string {
 	return lines.join("\n");
 }
 
-export const plainText = (s: string) => s
+export const plainText = (s: string) => s.replace(NAME, "")
 	.replace(/<[^>]*>/g, "").replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
 	.replace(/^\s*(?:#{1,6}|[-+*>]|\d+[.)])\s+/, "").replace(/(\*\*|__|==|~~|`|\*|\$)/g, "").trim();
 
@@ -131,12 +136,14 @@ function blocksOf(md: string): Block[] {
 	let cur: number[] = [];
 	const flush = () => {
 		if (!cur.length) return;
-		const text = cur.map((i) => lines[i]).join("\n"), first = lines[cur[0]];
+		const text = cur.map((i) => lines[i]).join("\n"), first = lines[cur[0]], before = out[out.length - 1];
+		// A name on a line of its own belongs to what is above it.
+		if (before && (NAME_ONLY.test(text) || /^\s*<span class="np-id [^>]*><\/span>\s*$/.test(text))) { before.text += "\n\n" + text; cur = []; return; }
 		const code = /^\s*(?:`{3,}|~{3,})\s*(\w*)/.exec(first);
 		const embeds = plain.has(cur[0]) ? text.match(EMBED) : null;
 		const kind = code ? (/^(tikz|mermaid|manim)$/i.test(code[1]) ? "media" : "text")
 			: /^ {0,3}#{1,6}\s/.test(first) ? "heading"
-			: embeds && !text.replace(EMBED, "").trim() && !embeds.some(isNoteEmbed) ? "media"
+			: embeds && !text.replace(EMBED, "").replace(NAME, "").replace(/<span class="np-id [^>]*><\/span>/, "").trim() && !embeds.some(isNoteEmbed) ? "media"
 			: /^\s*(?:[-*+]|\d+[.)])\s/.test(first) ? "list" : "text";
 		out.push({ kind, text, indented: plain.has(cur[0]) && /^(?:\t| {4})/.test(first) });
 		cur = [];
@@ -194,7 +201,7 @@ export function takeSpeech(md: string): { md: string; speech: string } {
 	const speech: string[] = [], keep: string[] = [];
 	let list = false;
 	for (const b of blocksOf(md)) {
-		if (b.kind === "text" && !b.indented && !/^\s*(?:`{3}|~{3}|>|\||<|\$\$|\*{3,}|_{3,}|\[[^\]]+\]:)/.test(b.text) && !/!\[/.test(b.text) && !/\n\s*\|?\s*:?-+:?\s*\|/.test(b.text)) speech.push(b.text.trim());
+		if (b.kind === "text" && !b.indented && !/^\s*(?:`{3}|~{3}|>|\||<|\$\$|\*{3,}|_{3,}|\[[^\]]+\]:)/.test(b.text) && !/!\[/.test(b.text) && !/\n\s*\|?\s*:?-+:?\s*\|/.test(b.text)) speech.push(b.text.trim().replace(NAME, ""));
 		// Obsidian would show an indented paragraph as code.
 		else keep.push(b.kind === "text" && b.indented && !list ? b.text.replace(/^(?:\t| {4})/gm, "") : b.text);
 		list = b.kind === "list" || (list && b.indented);

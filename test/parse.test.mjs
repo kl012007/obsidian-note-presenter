@@ -15,6 +15,16 @@ test("leaves --- alone in code, math, comments and tables", () => {
 	assert.equal(parseSlides("A\n%%\none\n---\ntwo\n%%\n---\nB").length, 2);
 	assert.deepEqual(mds("- - -\n\n***"), ["- - -\n\n***"]);
 });
+test("^name ties a block to its double, and stays out of titles and layouts", () => {
+	const [s] = parseSlides("## Title ^head\n\nText ^a\n\n![[x.png]]\n\n^pic\n\n```\nx ^no\n```");
+	assert.equal(s.title, "Title");
+	assert.match(s.md, /## Title <span class="np-id np-id-head"><\/span>\n/);
+	assert.match(s.md, /\n<span class="np-id np-id-pic"><\/span>\n/);
+	assert.ok(s.md.includes("x ^no"));
+	assert.equal(arrange(parseSlides("## T\n\nWords\n\n![[x.png]]\n\n^pic")[0].md).kind, "split");
+	assert.equal(arrange(parseSlides("![[x.png]] ^a\n\n![[y.png]] ^b")[0].md).kind, "grid");
+});
+
 test("an odd %% or $$ in inline code does not swallow the next slides", () => assert.equal(parseSlides("use `%%` and `$$`\n---\nB").length, 2));
 test("notes and settings", () => {
 	const [s] = parseSlides("%% slide bg=[[a b.jpg]] theme=neon steps %%\n# Hi\n%% say hello %%\n\n%%\nmore\n%%");

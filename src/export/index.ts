@@ -3,7 +3,7 @@ import { App, Component, TFile, normalizePath } from "obsidian";
 import { slideSize } from "../deck";
 import type NotePresenterPlugin from "../main";
 import { frontmatterLines, parseSlides } from "../parse";
-import { ExportOptions, LIGHT, noteLook } from "../settings";
+import { ExportOptions, LIGHT, noteLook, slideLook } from "../settings";
 import { noteText } from "../show";
 import { SlideView } from "../slide";
 import { Progress, nextFrame, sleep, withTimeout } from "../util";
@@ -86,7 +86,7 @@ export async function exportSlides(plugin: NotePresenterPlugin, file: TFile, o: 
 		p.root.querySelectorAll<HTMLElement>(".np-handout-notes").forEach((e) => { for (let size = 26; size > 10 && e.scrollHeight > e.clientHeight; size--) e.style.fontSize = size + "px"; });
 
 		let blob: Blob, ext: string = o.format;
-		if (o.format === "pptx") blob = await makePptx({ p, notes: slides.map((s) => s.notes), media: shots.media, title, author, editable: o.editable, scale: o.scale }, progress, warn);
+		if (o.format === "pptx") blob = await makePptx({ p, notes: slides.map((s) => s.notes), media: shots.media, title, author, editable: o.editable, scale: o.scale, transitions: slides.map((s) => slideLook(look, s.props).transition) }, progress, warn);
 		else if (o.format === "html") blob = makeHtml(p, slides, look, shots.media, title, author);
 		else if (o.format === "pdf") blob = await makePdf(p, slides.map((s) => s.title), title, author, o.scale, progress);
 		else {

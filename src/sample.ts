@@ -1,8 +1,5 @@
 /** Shows what a presentation can do. "Create sample presentation" puts it in a new note. */
-export const SAMPLE = `---
-slide-style: minimal
----
-#### Note Presenter
+export const SAMPLE = `#### Note Presenter
 # One note. Every slide.
 
 Tap the right side to go on, or swipe.
@@ -40,6 +37,19 @@ Three asterisks start a column.
 $$\\int_0^2 x^2\\,dx = \\frac{8}{3}$$
 
 ---
+## Morph
+
+$$a^2 = c^2 - b^2$$
+
+---
+%% slide transition=morph %%
+## Morph moves what stays
+
+$$a^2 + b^2 = c^2$$
+
+%% This slide comes in with transition=morph. Go back and forth to see the letters move. The command "Duplicate this slide" is a quick way to start one. %%
+
+---
 ## TikZ
 
 \`\`\`tikz
@@ -75,8 +85,8 @@ class SquareToCircle(Scene):
 
 ---
 %% slide theme=aurora motion transition=zoom %%
-#### Or go the other way
-# Maximal
+#### Gradient and motion
+# Make it yours
 
-Add \`slide-style: maximal\` to the properties of the note, or choose it in the settings.
+Every option works for one slide, a whole note, or all of them
 `;

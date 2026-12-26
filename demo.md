@@ -1,6 +1,5 @@
 ---
-slide-style: minimal
-slide-transition: slide
+slide-transition: morph
 slide-footer: Circles make waves
 ---
 #### Note Presenter demo
@@ -9,6 +8,13 @@ slide-footer: Circles make waves
 A short talk that shows what the plugin can do
 
 %% These are speaker notes. Only you see them: press N, or S for a separate window. The TikZ slides need TikZJax, and the Manim slides need Manim Live. %%
+
+---
+## Circles make waves
+
+Three questions
+
+%% This note uses "slide-transition: morph". Whatever is on both slides moves to its new place, like the title here. %%
 
 ---
 ## Three questions
@@ -100,9 +106,21 @@ $$y(t) = A \sin(2\pi f t + \varphi)$$
 %% slide bg=#12355b theme=dark %%
 ## Now add them up
 
+$$f(x) = \sin x$$
+
+---
+%% slide bg=#12355b theme=dark %%
+## Now add them up
+
+$$f(x) = \sin x + \frac{\sin 3x}{3}$$
+
+---
+%% slide bg="linear-gradient(120deg, #12355b, #7a2a8c)" theme=dark %%
+## Now add them up
+
 $$f(x) = \frac{4}{\pi}\left(\sin x + \frac{\sin 3x}{3} + \frac{\sin 5x}{5} + \cdots\right)$$
 
-%% bg takes a colour, or a picture or video from your vault, such as bg=[[photo.jpg]] dim=0.4. %%
+%% Formulas morph sign by sign. bg takes a colour, a gradient, or a picture or video from your vault, such as bg=[[photo.jpg]] dim=0.4. %%
 
 ---
 ## Smooth waves, sharp corners
@@ -132,6 +150,16 @@ class SquareWave(Scene):
 ## Try it yourself
 
 ```python
+from math import sin
+
+def wave(x):
+    return sin(x)
+```
+
+---
+## Try it yourself
+
+```python
 from math import pi, sin
 
 def square(x, waves):
@@ -139,6 +167,14 @@ def square(x, waves):
     return 4 / pi * sum(sin(k * x) / k for k in odd)
 
 print(square(1, 100))  # close to 1
+```
+
+---
+## Where it is used
+
+```mermaid
+graph LR
+  Sound --> Fourier[Split into waves]
 ```
 
 ---
@@ -168,9 +204,9 @@ graph LR
 
 ---
 %% slide theme=aurora motion transition=zoom %%
-#### The maximal side
+#### Gradient and motion
 # Thanks!
 
-Write `slide-style: maximal` in the properties to make every slide look like this
+This slide has `theme=aurora motion transition=zoom`
 
 %% Now run "Export slides…" to get this talk as PowerPoint, PDF, a web page or images. %%
