@@ -2,7 +2,7 @@ import { Modal, Notice, setIcon } from "obsidian";
 import type NotePresenterPlugin from "./main";
 import { clock } from "./show";
 
-/** The part of LAN Link's API that is used here. See github.com/kl012007/obsidian-demo-lan-link. */
+/** The part of LAN Link's API that is used here. See github.com/kl012007/obsidian-lan-link. */
 interface LanChannel {
 	send(data: unknown): void;
 	onMessage(cb: (data: unknown) => void): () => void;
@@ -60,7 +60,7 @@ export class Remote {
 	}
 
 	open() {
-		if (!this.attach()) { new Notice("The remote needs the LAN Link plugin on both devices. Add kl012007/obsidian-demo-lan-link with BRAT.", 10000); return; }
+		if (!this.attach()) { new Notice("The remote needs the LAN Link plugin on both devices. Add kl012007/obsidian-lan-link with BRAT.", 10000); return; }
 		this.wanted = false;
 		if (this.pad) return;
 		this.pad = new Pad(this.plugin.app, this, () => { this.pad = null; this.send({ t: "leave" }); });

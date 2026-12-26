@@ -9,7 +9,7 @@ Control the presentation from another phone, tablet or computer. The two devices
 Install these two with BRAT and turn them on:
 
 - `kl012007/obsidian-note-presenter`
-- `kl012007/obsidian-demo-lan-link` (LAN Link, which makes the connection)
+- `kl012007/obsidian-lan-link` (LAN Link, which makes the connection)
 
 The note only has to be on the device that presents.
 
