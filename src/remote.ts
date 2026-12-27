@@ -3,12 +3,16 @@ import type NotePresenterPlugin from "./main";
 import { clock } from "./show";
 
 /** The part of LAN Link's API that is used here. See github.com/kl012007/obsidian-lan-link. */
+interface Peer { readonly id: string; readonly name: string }
 interface LanChannel {
-	send(data: unknown): void;
-	onMessage(cb: (data: unknown) => void): () => void;
+	/** Goes to the device with the id `to`, or else to the one chosen in LAN Link. */
+	send(data: unknown, to?: string): void;
+	onMessage(cb: (data: unknown, from?: Peer) => void): () => void;
+	/** This, `to` and `from` came with LAN Link 0.4.0. Before that there was only ever one other device. */
+	onPeers?(cb: (peers: Peer[]) => void): () => void;
 	onStatus(cb: (connected: boolean, peer: string | null) => void): () => void;
 }
-interface LanApi { readonly connected: boolean; readonly peerName: string | null; open(): void; channel(id: string): LanChannel }
+interface LanApi { readonly connected: boolean; readonly peerName: string | null; readonly peers?: Peer[]; open(): void; channel(id: string): LanChannel }
 
 /** What the presenting device tells the remote. */
 interface State { t: "state"; on: boolean; index: number; count: number; step: number; steps: number; notes: string; next: string; ms: number }
@@ -21,8 +25,8 @@ export class Remote {
 	private api: LanApi | null = null;
 	private channel: LanChannel | null = null;
 	private off: (() => void)[] = [];
-	/** The other device has its remote open, so it gets the notes. */
-	private watched = false;
+	/** The devices that have their remote open, so they get the notes. Undefined is the only device an old LAN Link has. */
+	private watchers = new Set<string | undefined>();
 	private wanted = false;
 	private pad: Pad | null = null;
 	connected = false;
@@ -35,7 +39,7 @@ export class Remote {
 		plugin.register(() => { this.pad?.close(); this.detach(); });
 	}
 
-	private detach() { this.off.forEach((f) => f()); this.off = []; this.api = this.channel = null; this.connected = this.watched = false; }
+	private detach() { this.off.forEach((f) => f()); this.off = []; this.api = this.channel = null; this.connected = false; this.watchers.clear(); }
 
 	private attach(): LanApi | null {
 		const plugins = (this.plugin.app as unknown as { plugins: { plugins: Record<string, { api?: LanApi } | undefined> } }).plugins.plugins;
@@ -46,16 +50,20 @@ export class Remote {
 		this.api = api;
 		this.channel = api.channel(this.plugin.manifest.id);
 		this.off = [
-			this.channel.onMessage((m) => this.receive(m)),
+			this.channel.onMessage((m, from) => this.receive(m, from?.id)),
 			this.channel.onStatus((on, peer) => {
 				this.connected = on;
 				this.peer = peer || "";
-				this.watched = false;
-				if (on && this.pad) this.send({ t: "join" });
+				if (!on) this.watchers.clear();
+				if (on && this.pad) this.join();
 				if (on && this.wanted) window.setTimeout(() => { if (this.connected && this.wanted) this.open(); }, 500);
 				this.pad?.refresh();
 			}),
 		];
+		const gone = this.channel.onPeers?.((peers) => {
+			for (const id of this.watchers) if (id !== undefined && !peers.some((p) => p.id === id)) this.watchers.delete(id);
+		});
+		if (gone) this.off.push(gone);
 		return api;
 	}
 
@@ -63,33 +71,43 @@ export class Remote {
 		if (!this.attach()) { new Notice("The remote needs the LAN Link plugin on both devices. Add kl012007/obsidian-lan-link with BRAT.", 10000); return; }
 		this.wanted = false;
 		if (this.pad) return;
-		this.pad = new Pad(this.plugin.app, this, () => { this.pad = null; this.send({ t: "leave" }); });
+		this.pad = new Pad(this.plugin.app, this, () => { this.pad = null; this.leave(); });
 		this.pad.open();
-		this.send({ t: "join" });
+		this.join();
+	}
+
+	/** Asks the chosen device for its notes. Another one may have been chosen before, and has to stop sending its own. */
+	private join() { this.leave(); this.send({ t: "join" }); }
+
+	private leave() {
+		const peers = this.api?.peers;
+		if (peers) for (const p of peers) this.send({ t: "leave" }, p.id);
+		else this.send({ t: "leave" });
 	}
 
 	/** Shows LAN Link, and comes back when the devices are connected. */
 	connect() { this.pad?.close(); this.wanted = true; this.attach()?.open(); }
 
-	send(m: object) { if (this.connected) try { this.channel?.send(m); } catch { /* The connection was just lost. */ } }
+	send(m: object, to?: string) { if (this.connected) try { this.channel?.send(m, to); } catch { /* The connection was just lost. */ } }
 
 	/** Called whenever the slide changes, and when a show starts or ends. */
 	changed() {
-		if (!this.watched) return;
+		if (!this.watchers.size) return;
 		const show = this.plugin.show, d = show?.deck, s = d?.slides[d.index];
-		this.send({
+		const state: State = {
 			t: "state", on: !!s, index: d?.index ?? 0, count: d?.slides.length ?? 0, step: d?.current?.step ?? 0, steps: d?.current?.steps.length ?? 0,
 			notes: text(s?.notes), next: text(d?.slides[d.index + 1]?.title).slice(0, 120), ms: show ? Date.now() - show.started : 0,
-		} satisfies State);
+		};
+		for (const id of this.watchers) this.send(state, id);
 	}
 
 	/** The other device can send anything, so only these few things do something. */
-	private receive(data: unknown) {
+	private receive(data: unknown, from?: string) {
 		if (!data || typeof data !== "object") return;
 		const m = data as Record<string, unknown>, show = this.plugin.show;
 		switch (m.t) {
-			case "join": this.watched = true; this.changed(); break;
-			case "leave": this.watched = false; break;
+			case "join": this.watchers.add(from); this.changed(); break;
+			case "leave": this.watchers.delete(from); break;
 			case "move": show?.remoteMove(num(m.x, 2), num(m.y, 2)); break;
 			case "tap": show?.remoteTap(); break;
 			case "next": show?.key("ArrowRight"); break;
