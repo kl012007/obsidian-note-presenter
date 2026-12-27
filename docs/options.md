@@ -79,4 +79,5 @@ The export window has its own [options](export.md#options), and remembers them.
 | Insert new slide | Adds `---` below the cursor |
 | Duplicate this slide | Copies the slide the cursor is in |
 | Export slides… | Opens the export window |
+| Open remote | Turns this device into the [remote](remote.md) for another one |
 | Create sample presentation | Makes a note that shows what is possible |

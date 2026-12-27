@@ -16,7 +16,7 @@ The note only has to be on the device that presents.
 ## Use
 
 1. Put both devices on the same Wi-Fi, or let one use the hotspot of the other.
-2. On the device in your hand, run **Open remote** and tap **Connect**. LAN Link opens.
+2. On the device in your hand, run **Open remote**, or tap the phone icon on the left, then tap **Connect**. LAN Link opens.
 3. Pair the devices: **Show code** on one, **Scan code** on the other, then **Scan reply** on the first.
 4. The remote comes back by itself. Start the presentation on the other device.
 
@@ -29,6 +29,6 @@ The note only has to be on the device that presents.
 
 ## Good to know
 
-- Keep both screens on and Obsidian open. If the link drops, tap **Connect** and pair again.
+- Keep both screens on and Obsidian open. If the link drops, LAN Link reconnects by itself. If it doesn't, tap **Connect** and pair again.
 - Any device you pair can control the show and read its notes, so pair only with your own.
 - Guest, school and hotel Wi-Fi often blocks devices from each other. Use a hotspot there.
