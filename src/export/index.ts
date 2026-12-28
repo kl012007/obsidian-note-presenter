@@ -9,7 +9,7 @@ import { SlideView } from "../slide";
 import { Progress, nextFrame, sleep, withTimeout } from "../util";
 import { makeHtml } from "./html";
 import { Take, filmScene } from "./manim";
-import { PageDoc, buildPageDoc } from "./page";
+import { PageDoc, bodyClass, buildPageDoc, pending } from "./page";
 import { PdfWriter } from "./pdf";
 import { makePptx } from "./pptx";
 import { canvasBytes, drawSheet, freeCanvas } from "./raster";
@@ -81,8 +81,7 @@ export async function exportSlides(plugin: NotePresenterPlugin, file: TFile, o: 
 			box.appendChild(slide);
 			sheet.createDiv({ cls: "np-handout-notes", text: v.slide.notes }).style.height = pageH - h + "px";
 		}
-		const bodyClass = body.className.split(/\s+/).filter((c) => !/^(is-(mobile|phone|tablet|ios|android|focused|fullscreen|hidden-frameless|frameless|maximized|translucent)|mod-(macos|windows|linux)|show-.*|emulate-mobile)$/.test(c)).join(" ");
-		p = await buildPageDoc(root, w, pageH, bodyClass, body.getAttribute("style") || "");
+		p = await buildPageDoc(root, w, pageH, bodyClass(), body.getAttribute("style") || "");
 		p.root.querySelectorAll<HTMLElement>(".np-handout-notes").forEach((e) => { for (let size = 26; size > 10 && e.scrollHeight > e.clientHeight; size--) e.style.fontSize = size + "px"; });
 
 		let blob: Blob, ext: string = o.format;
@@ -128,16 +127,6 @@ async function makePng(p: PageDoc, name: string, scale: number, progress: Progre
 		zip.file(`${name} ${String(i + 1).padStart(digits, "0")}.png`, bytes);
 	}
 	return { blob: await zip.generateAsync({ type: "blob", mimeType: "application/zip" }), ext: "zip" };
-}
-
-/** What is still being drawn, as a short label, or "" when nothing is known to be pending. */
-function pending(host: HTMLElement): string {
-	// TikZJax shows an animated SVG while it compiles.
-	if (host.querySelector('script[type="text/tikz"], .block-language-tikz svg animate')) return "TikZ diagrams";
-	for (const m of Array.from(host.querySelectorAll(".mermaid"))) if (!m.querySelector("svg") && !m.querySelector(".mermaid-error")) return "Mermaid diagrams";
-	for (const i of Array.from(host.querySelectorAll("img"))) if (i.getAttribute("src") && !i.complete) return "images";
-	for (const e of Array.from(host.querySelectorAll<HTMLElement>(".is-loading, .loading-indicator"))) if (e.offsetParent) return "embedded content";
-	return "";
 }
 
 async function settle(host: HTMLElement, maxMs: number, progress: Progress): Promise<string> {

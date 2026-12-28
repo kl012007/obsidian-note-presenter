@@ -8,6 +8,8 @@ export const TRANSITIONS = { none: "None", fade: "Fade", slide: "Slide", zoom: "
 export const RATIOS = { auto: "Fit the screen", "16:9": "16:9", "16:10": "16:10", "4:3": "4:3", "1:1": "1:1", "9:16": "9:16" };
 /** What a pencil does during a presentation. */
 export const PENCIL = { fade: "Draws, and fades", slide: "Draws, and stays until the next slide", off: "Doesn’t draw" } as const;
+/** Whether the remote shows the slide. */
+export const REMOTE_PICTURE = { auto: "A new one for every slide", tap: "Only when I tap it", off: "None" };
 export const FORMATS = { pptx: "PowerPoint", pdf: "PDF", html: "Web page", png: "Images" };
 export const MANIM_EXPORT = { picture: "Last picture", video: "Video", none: "Leave out" };
 
@@ -52,13 +54,15 @@ export interface Settings extends Look {
 	pencil: keyof typeof PENCIL;
 	/** Seconds that each bit of what the pencil draws stays. */
 	pencilTime: number;
+	/** Counts on the device that has the remote. */
+	remotePicture: keyof typeof REMOTE_PICTURE;
 	folder: string;
 	waitSeconds: number;
 	export: ExportOptions;
 }
 
 export const DEFAULTS: Settings = {
-	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, time: 1.2, spotlight: false, autoplayManim: false, pencil: "fade", pencilTime: 4, folder: "Exports", waitSeconds: 60,
+	theme: "auto", transition: "fade", ratio: "auto", align: "center", motion: false, steps: false, speech: false, numbers: false, progress: false, footer: "", tools: false, autoplay: false, time: 1.2, spotlight: false, autoplayManim: false, pencil: "fade", pencilTime: 4, remotePicture: "auto", folder: "Exports", waitSeconds: 60,
 	export: { format: "pptx", editable: true, handout: false, manim: "picture", scale: 1.5 },
 };
 
@@ -152,6 +156,10 @@ export class PresenterSettingTab extends PluginSettingTab {
 		new Setting(el).setName("Pencil fade time").setDesc("About how many seconds each bit of a pencil line stays. It fades slowly at the end.")
 			.addSlider((x) => x.setLimits(1, 20, 0.5).setValue(s.pencilTime).setDynamicTooltip().onChange((v) => { s.pencilTime = v; save(); }));
 		new Setting(el).setName("Footer").addText((t) => t.setPlaceholder("None").setValue(s.footer).onChange((v) => { s.footer = v; save(); }));
+
+		new Setting(el).setName("Remote").setHeading();
+		new Setting(el).setName("Picture of the slide").setDesc("Shows a small picture of the presentation on the remote. Set this on the device that you use as the remote.")
+			.addDropdown((d) => d.addOptions(REMOTE_PICTURE).setValue(s.remotePicture).onChange((v) => { s.remotePicture = v as Settings["remotePicture"]; save(); }));
 
 		new Setting(el).setName("Video and Manim").setHeading();
 		toggle("autoplay", "Play videos when their slide opens");

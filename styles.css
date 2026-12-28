@@ -281,6 +281,15 @@ body:not(.is-mobile) .np-show.np-remote { padding-top: 40px; }
 .np-remote-row svg { width: 36px; height: 36px; }
 .np-remote:not(.is-live) .np-remote-row { opacity: 0.4; pointer-events: none; }
 .np-remote-notes { flex: 3 1 0; min-height: 0; overflow-y: auto; touch-action: pan-y; white-space: pre-wrap; font-size: 19px; line-height: 1.5; }
+.np-remote .np-remote-shot {
+	float: right; position: relative; width: 44%; max-width: 280px; height: auto; min-height: 64px; margin: 4px 0 8px 14px; padding: 0; display: flex; align-items: center; justify-content: center;
+	border-radius: 10px; overflow: hidden; touch-action: manipulation; transition: opacity 0.2s;
+}
+.np-remote-shot img { display: block; width: 100%; height: auto; max-height: 34vh; object-fit: contain; }
+.np-remote-shot > span { display: flex; opacity: 0.7; }
+.np-remote-shot:has(img) > span { position: absolute; right: 6px; bottom: 6px; padding: 5px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.np-remote-shot:is(.is-old, .is-waiting) img { opacity: 0.35; }
+.np-remote-next:empty { display: none; }
 .np-remote-next { margin-top: 12px; font-size: 15px; color: #a0a0aa; }
 @media (orientation: landscape) and (max-height: 500px) {
 	.np-show.np-remote { display: grid; grid-template: auto minmax(0, 1fr) auto / 3fr 2fr; }
