@@ -30,8 +30,10 @@ export class Snapshots {
 	readonly media = new Map<string, Media>();
 	private files = new Map<string, TFile>();
 	private cache = new Map<string, Promise<string>>();
+	private posters = new Map<string, HTMLElement>();
 
-	constructor(private app: App, private file: TFile, private takes: Map<Element, Take | null>, private warn: (s: string) => void, private progress: Progress) {
+	/** `quick` is for small pictures during a presentation: videos and scenes are shown as they are at that moment. */
+	constructor(private app: App, private file: TFile, private takes: Map<Element, Take | null>, private warn: (s: string) => void, private progress: Progress, private quick = false) {
 		for (const f of app.vault.getFiles()) if (mimeFor(f.path)) this.files.set(app.vault.getResourcePath(f).split("?")[0], f);
 	}
 
@@ -43,7 +45,7 @@ export class Snapshots {
 		// Pair everything up before the first replacement, or the two lists no longer match.
 		const scenes = all(".manim-live"), canvases = all("canvas"), inputs = all("input"), players = all("video, iframe, webview, audio");
 		for (const [from, to] of scenes) {
-			const t = this.takes.get(from), stage = to.querySelector<HTMLElement>(".manim-live-stage");
+			const t = this.quick ? sceneNow(from) : this.takes.get(from), stage = to.querySelector<HTMLElement>(".manim-live-stage");
 			to.querySelectorAll(".manim-live-bar, .manim-live-error").forEach((e) => e.remove());
 			if (!t || !stage) { to.replaceWith(note("Manim scene")); continue; }
 			const picture = t.picture.toDataURL("image/png");
@@ -130,6 +132,14 @@ export class Snapshots {
 			return this.shot({ poster: poster(thumb, w, h, thumb ? "" : url), url, youtube, vimeo }, w, h);
 		}
 		const file = this.files.get(src.split(/[?#]/)[0]);
+		if (this.quick && el instanceof HTMLVideoElement) {
+			const now = frameNow(el);
+			if (now) { const img = still(now, background ? 0 : w, background ? 0 : h); if (!background) img.style.setProperty("object-fit", "contain"); return img; }
+			const known = this.posters.get(src);
+			if (known) return known.cloneNode() as HTMLElement;
+			// Reading a whole film takes too long and too much memory.
+			if (!file || file.stat.size > 40e6) return still(poster(null, w, h, file?.name || src), background ? 0 : w, background ? 0 : h);
+		}
 		if (!(el instanceof HTMLVideoElement) || (!file && !/^https?:/i.test(src))) {
 			if (/^https?:/i.test(src)) return this.shot({ poster: poster(null, w, h, src), url: src }, w, h);
 			this.warn("Something embedded in a slide can't be exported, so a placeholder was used.");
@@ -138,6 +148,11 @@ export class Snapshots {
 		const loop = el.loop, data = file && await this.app.vault.readBinary(file), mime = mimeFor(file?.path || src) || "video/mp4";
 		// Read from a copy in memory, because drawing a frame of the original can be forbidden.
 		const frame = data ? await firstFrame(data, mime, +(/#t=([\d.]+)/.exec(src)?.[1] || 0)).catch(() => null) : null;
+		if (this.quick) {
+			const img = still(poster(frame, w, h, frame ? "" : file?.name || src), background ? 0 : w, background ? 0 : h);
+			this.posters.set(src, img);
+			return img.cloneNode() as HTMLElement;
+		}
 		if (data && !frame) this.warn(`No picture could be made of ${file!.name}.`);
 		const m: Media = { poster: background ? (frame ? frame.toDataURL("image/jpeg", 0.9) : "") : poster(frame, w, h, frame ? "" : file?.name || src), data, mime, loop, background, url: data ? undefined : src };
 		return this.shot(m, background ? 0 : w, background ? 0 : h);
@@ -169,8 +184,25 @@ export class Snapshots {
 			else throw new Error("Not an image");
 		}
 		const url = `data:${type};base64,${bufToBase64(buf)}`;
-		return type === "image/svg+xml" ? url : shrink(url, buf.byteLength, 2560);
+		return type === "image/svg+xml" ? url : shrink(url, buf.byteLength, this.quick ? 800 : 2560);
 	}
+}
+
+/** What a video shows right now, or nothing if the browser doesn't let us read it. */
+function frameNow(v: HTMLVideoElement): string | null {
+	if (v.readyState < 2 || !v.videoWidth) return null;
+	const k = Math.min(1, 640 / v.videoWidth), c = createEl("canvas", { attr: { width: Math.max(1, Math.round(v.videoWidth * k)), height: Math.max(1, Math.round(v.videoHeight * k)) } });
+	try { c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height); return c.toDataURL("image/jpeg", 0.8); } catch { return null; } finally { c.width = c.height = 0; }
+}
+
+function sceneNow(el: HTMLElement): Take | null {
+	const stage = el.querySelector<HTMLElement>(".manim-live-stage"), from = stage?.querySelector("canvas");
+	if (!stage || !from?.width) return null;
+	const picture = createEl("canvas", { attr: { width: from.width, height: from.height } }), x = picture.getContext("2d")!;
+	x.fillStyle = getComputedStyle(stage).backgroundColor;
+	x.fillRect(0, 0, picture.width, picture.height);
+	x.drawImage(from, 0, 0);
+	return { picture };
 }
 
 function note(text: string): HTMLElement { return createSpan({ cls: "np-missing", text }); }

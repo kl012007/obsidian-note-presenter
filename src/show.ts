@@ -4,6 +4,7 @@ import { Ink } from "./ink";
 import type NotePresenterPlugin from "./main";
 import { parseSlides } from "./parse";
 import { Pen } from "./pen";
+import { Pictures } from "./picture";
 import { LIGHT, Look, noteLook, readSlides } from "./settings";
 
 /** Taps on these do what they normally do. */
@@ -244,7 +245,7 @@ export class Show extends Modal {
 			case "c": this.erase(); break;
 			case "l": this.toggleDot(); break;
 			case "f": if (Platform.isDesktopApp) this.toggleFullscreen(); break;
-			case "b": case ".": this.root.toggleClass("is-blank", !this.root.hasClass("is-blank")); break;
+			case "b": case ".": this.root.toggleClass("is-blank", !this.root.hasClass("is-blank")); this.plugin.showChanged(); break;
 			case "Escape":
 				if (!this.overview && !this.pen.on) { this.close(); break; }
 				this.escaped = Date.now();
@@ -264,6 +265,10 @@ export class Show extends Modal {
 		window.addEventListener("keydown", listen, true);
 		this.undo.push(() => window.removeEventListener("keydown", listen, true));
 	}
+
+	private pictures: Pictures | null = null;
+	/** A small picture of what the audience sees, for the remote. */
+	picture() { return (this.pictures ??= new Pictures(this.app, this.file, this.deck, () => this.ink.drawing || !!this.spotFrame)).take(() => this.root.hasClass("is-blank")); }
 
 	private spotEl!: HTMLElement;
 	/** Where the remote points, and where the dot is on its way there. */

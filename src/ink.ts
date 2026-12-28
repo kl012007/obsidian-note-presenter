@@ -49,6 +49,8 @@ export class Ink {
 		for (const t of ["dragstart", "contextmenu", "selectstart"]) root.addEventListener(t, (e) => { if (this.id >= 0) e.preventDefault(); }, true);
 	}
 
+	get drawing() { return this.id >= 0; }
+
 	/** The pencil draws, so a tap or swipe with it doesn't change the slide. */
 	takes(e: PointerEvent) { return e.pointerType === "pen" && this.glow.ready && this.stay() > 0; }
 

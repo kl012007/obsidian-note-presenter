@@ -27,6 +27,12 @@ An option without a value is on: `%% slide motion %%`. Put `=false` behind it to
 | [Pencil fade time](presenting.md#apple-pencil) | | | 1 to 20 seconds | 4 |
 | [Footer](presenting.md#what-is-on-screen) | `slide-footer` | `footer` | Text | None |
 
+## Remote
+
+| Setting | Values | At first |
+| --- | --- | --- |
+| [Picture of the slide](remote.md#picture-of-the-slide) | A new one for every slide, only when I tap it, none | A new one for every slide |
+
 ## Video and Manim
 
 | Setting | In the note | On a slide | Values | At first |

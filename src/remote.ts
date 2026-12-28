@@ -2,6 +2,11 @@ import { Modal, Notice, setIcon } from "obsidian";
 import type NotePresenterPlugin from "./main";
 import { clock } from "./show";
 
+/** The same as in picture.ts, which is not needed on the device that has the remote. */
+const PICTURE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,60000}$/;
+/** How often a slide that is still being drawn, such as one with TikZ, is tried again. */
+const TRIES = 5;
+
 /** The part of LAN Link's API that is used here. See github.com/kl012007/obsidian-lan-link. */
 interface Peer { readonly id: string; readonly name: string }
 interface LanChannel {
@@ -27,6 +32,12 @@ export class Remote {
 	private off: (() => void)[] = [];
 	/** The devices that have their remote open, so they get the notes. Undefined is the only device an old LAN Link has. */
 	private watchers = new Set<string | undefined>();
+	/** Those of them that want a picture of every slide, and those that are waiting for one right now. */
+	private viewers = new Set<string | undefined>();
+	private waiting = new Set<string | undefined>();
+	private busy = false;
+	private tries = 0;
+	private retry = 0;
 	private wanted = false;
 	private pad: Pad | null = null;
 	connected = false;
@@ -39,7 +50,10 @@ export class Remote {
 		plugin.register(() => { this.pad?.close(); this.detach(); });
 	}
 
-	private detach() { this.off.forEach((f) => f()); this.off = []; this.api = this.channel = null; this.connected = false; this.watchers.clear(); }
+	private detach() { this.off.forEach((f) => f()); this.off = []; this.api = this.channel = null; this.connected = false; this.forget(); }
+
+	/** Stops sending to a device, or to all of them. */
+	private forget(id?: { id: string | undefined }) { for (const s of [this.watchers, this.viewers, this.waiting]) if (id) s.delete(id.id); else s.clear(); }
 
 	private attach(): LanApi | null {
 		const plugins = (this.plugin.app as unknown as { plugins: { plugins: Record<string, { api?: LanApi } | undefined> } }).plugins.plugins;
@@ -54,14 +68,14 @@ export class Remote {
 			this.channel.onStatus((on, peer) => {
 				this.connected = on;
 				this.peer = peer || "";
-				if (!on) this.watchers.clear();
+				if (!on) this.forget();
 				if (on && this.pad) this.join();
 				if (on && this.wanted) window.setTimeout(() => { if (this.connected && this.wanted) this.open(); }, 500);
 				this.pad?.refresh();
 			}),
 		];
 		const gone = this.channel.onPeers?.((peers) => {
-			for (const id of this.watchers) if (id !== undefined && !peers.some((p) => p.id === id)) this.watchers.delete(id);
+			for (const id of this.watchers) if (id !== undefined && !peers.some((p) => p.id === id)) this.forget({ id });
 		});
 		if (gone) this.off.push(gone);
 		return api;
@@ -77,7 +91,10 @@ export class Remote {
 	}
 
 	/** Asks the chosen device for its notes. Another one may have been chosen before, and has to stop sending its own. */
-	private join() { this.leave(); this.send({ t: "join" }); }
+	private join() { this.leave(); this.send({ t: "join", picture: this.picture }); }
+
+	/** Whether this device wants pictures, when it is the remote. */
+	get picture() { return this.plugin.settings.remotePicture; }
 
 	private leave() {
 		const peers = this.api?.peers;
@@ -99,6 +116,32 @@ export class Remote {
 			notes: text(s?.notes), next: text(d?.slides[d.index + 1]?.title).slice(0, 120), ms: show ? Date.now() - show.started : 0,
 		};
 		for (const id of this.watchers) this.send(state, id);
+		window.clearTimeout(this.retry);
+		this.tries = 0;
+		this.shoot(this.viewers);
+	}
+
+	/** Sends a picture of the screen to these devices. If the slide changes meanwhile, they get the new one. */
+	private shoot(ids: Iterable<string | undefined>) {
+		for (const id of ids) this.waiting.add(id);
+		if (!this.busy && this.waiting.size) void this.work();
+	}
+
+	private async work() {
+		this.busy = true;
+		try {
+			while (this.waiting.size) {
+				const show = this.plugin.show, d = show?.deck;
+				if (!show || !d?.slides.length) { this.waiting.clear(); return; }
+				const where = () => `${d.index} ${d.current?.step}`, at = where(), index = d.index, step = d.current?.step ?? 0;
+				const { data, done } = await show.picture().catch((e) => { console.error("Note Presenter", e); return { data: "", done: true }; });
+				if (this.plugin.show !== show || where() !== at) continue;
+				const ids = Array.from(this.waiting);
+				this.waiting.clear();
+				for (const id of ids) this.send({ t: "picture", index, step, data }, id);
+				if (!done && this.tries++ < TRIES) this.retry = window.setTimeout(() => this.shoot(this.viewers), 3000);
+			}
+		} finally { this.busy = false; }
 	}
 
 	/** The other device can send anything, so only these few things do something. */
@@ -106,8 +149,15 @@ export class Remote {
 		if (!data || typeof data !== "object") return;
 		const m = data as Record<string, unknown>, show = this.plugin.show;
 		switch (m.t) {
-			case "join": this.watchers.add(from); this.changed(); break;
-			case "leave": this.watchers.delete(from); break;
+			case "join":
+				this.forget({ id: from });
+				this.watchers.add(from);
+				if (m.picture === "auto") this.viewers.add(from);
+				this.changed();
+				break;
+			case "leave": this.forget({ id: from }); break;
+			case "shot": if (this.watchers.has(from)) this.shoot([from]); break;
+			case "picture": this.pad?.see(num(m.index, 1e5), num(m.step, 1e5), typeof m.data === "string" && PICTURE.test(m.data) ? m.data : ""); break;
 			case "move": show?.remoteMove(num(m.x, 2), num(m.y, 2)); break;
 			case "tap": show?.remoteTap(); break;
 			case "next": show?.key("ArrowRight"); break;
@@ -125,6 +175,12 @@ class Pad extends Modal {
 	private info!: HTMLElement;
 	private time!: HTMLElement;
 	private notes!: HTMLElement;
+	private words!: HTMLElement;
+	private after!: HTMLElement;
+	private shot: HTMLElement | null = null;
+	/** The slide and step that the picture shows. */
+	private seen = "";
+	private patience = 0;
 	private hint!: HTMLElement;
 	private link!: HTMLElement;
 	private started = 0;
@@ -157,11 +213,23 @@ class Pad extends Modal {
 			b.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); this.remote.send({ t }); } });
 		}
 		this.notes = root.createDiv({ cls: "np-remote-notes" });
+		if (this.remote.picture !== "off") {
+			const b = this.shot = this.notes.createEl("button", { cls: "np-remote-shot", attr: { "aria-label": "Get a new picture of the slide" } });
+			setIcon(b.createSpan(), "camera");
+			b.addEventListener("click", () => {
+				b.addClass("is-waiting");
+				window.clearTimeout(this.patience);
+				this.patience = window.setTimeout(() => b.removeClass("is-waiting"), 8000);
+				this.remote.send({ t: "shot" });
+			});
+		}
+		this.words = this.notes.createDiv();
+		this.after = this.notes.createDiv({ cls: "np-remote-next" });
 		this.timer = window.setInterval(() => this.tick(), 500);
 		this.refresh();
 	}
 
-	onClose() { window.clearInterval(this.timer); this.root.remove(); this.closed(); }
+	onClose() { window.clearInterval(this.timer); window.clearTimeout(this.patience); this.root.remove(); this.closed(); }
 
 	private trackpad(pad: HTMLElement) {
 		let id = -1, x = 0, y = 0, at = 0, begin = 0, far = 0, speed = 0;
@@ -192,6 +260,18 @@ class Pad extends Modal {
 
 	show(s: State) { this.state = s; this.started = Date.now() - s.ms; this.refresh(); }
 
+	/** A new picture. Without one, the old one goes, because it could be of another slide. */
+	see(index: number, step: number, data: string) {
+		const b = this.shot;
+		if (!b) return;
+		window.clearTimeout(this.patience);
+		b.removeClass("is-waiting");
+		b.querySelector("img")?.remove();
+		if (data) b.createEl("img", { attr: { src: data, alt: "", draggable: "false" } });
+		this.seen = `${index} ${step}`;
+		this.refresh();
+	}
+
 	refresh() {
 		const { connected, peer } = this.remote, s = connected && this.state?.on ? this.state : null;
 		if (!connected) this.state = null;
@@ -202,9 +282,11 @@ class Pad extends Modal {
 		const notes = s ? s.notes || "No notes on this slide." : "";
 		if (this.notes.dataset.slide !== String(s?.index)) this.notes.scrollTop = 0;
 		this.notes.dataset.slide = String(s?.index);
-		this.notes.empty();
-		this.notes.createDiv({ text: notes });
-		if (s?.next) this.notes.createDiv({ cls: "np-remote-next", text: `Next: ${s.next}` });
+		this.words.setText(notes);
+		this.after.setText(s?.next ? `Next: ${s.next}` : "");
+		this.shot?.toggle(!!s);
+		// It is of an earlier slide until the new one comes.
+		this.shot?.toggleClass("is-old", !!s && this.seen !== `${s.index} ${s.step}`);
 		this.tick();
 	}
 

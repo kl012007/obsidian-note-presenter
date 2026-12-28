@@ -21,14 +21,17 @@ const out = await build({
 });
 const { Remote } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
+globalThis.window ??= globalThis;
+
 /** A device that is presenting, with LAN Link connected to the given devices. The first is the chosen one. */
 function presenter(names, { old = false } = {}) {
-	const sent = [], on = {};
+	const sent = [], full = [], shots = [], on = {};
 	let peers = names.map((id) => ({ id, name: id }));
 	const channel = {
 		send(data, to) {
 			assert.ok(peers.length, "not connected");
 			sent.push([old ? peers[0].id : to ?? peers[0].id, data.t]);
+			full.push(data);
 		},
 		onMessage: (cb) => (on.message = cb, () => {}),
 		onStatus: (cb) => (on.status = cb, cb(peers.length > 0, peers[0]?.name ?? null), () => {}),
@@ -38,12 +41,13 @@ function presenter(names, { old = false } = {}) {
 	const deck = { index: 0, slides: [{ title: "A", notes: "hello" }], current: { step: 0, steps: [] } };
 	const remote = new Remote({
 		app: { workspace: { onLayoutReady: (f) => f(), on() {} }, plugins: { plugins: { "lan-link": { api } } } },
-		manifest: { id: "note-presenter" }, registerEvent() {}, register() {}, show: { deck, started: Date.now() },
+		manifest: { id: "note-presenter" }, registerEvent() {}, register() {}, settings: { remotePicture: "auto" },
+		show: { deck, started: Date.now(), picture: () => new Promise((done) => shots.push((data = "data:image/jpeg;base64,AAAA") => done({ data, done: true }))) },
 	});
 	return {
-		remote, sent,
+		remote, sent, full, shots, deck,
 		take: () => sent.splice(0),
-		get: (from, t) => on.message({ t }, old ? undefined : { id: from, name: from }),
+		get: (from, t, more) => on.message({ t, ...more }, old ? undefined : { id: from, name: from }),
 		connect(list) { peers = list.map((id) => ({ id, name: id })); on.status(peers.length > 0, peers[0]?.name ?? null); on.peers?.(peers); },
 	};
 }
@@ -84,4 +88,46 @@ test("a LAN Link from before 0.4.0 still works", () => {
 	p.connect([]);
 	p.remote.changed();
 	assert.deepEqual(p.take(), []);
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("only a remote that asks gets pictures, one for every slide", async () => {
+	const p = presenter(["phone", "tablet"]);
+	p.get("phone", "join", { picture: "auto" });
+	p.get("tablet", "join", { picture: "tap" });
+	assert.equal(p.shots.length, 1);
+	p.shots[0]();
+	await tick();
+	assert.deepEqual(p.take().filter(([, t]) => t === "picture"), [["phone", "picture"]]);
+	p.deck.index = 1;
+	p.remote.changed();
+	p.shots[1]();
+	await tick();
+	assert.deepEqual(p.take().filter(([, t]) => t === "picture"), [["phone", "picture"]]);
+	assert.equal(p.full.filter((m) => m.t === "picture").pop().index, 1);
+	p.get("tablet", "shot");
+	p.shots[2]();
+	await tick();
+	assert.deepEqual(p.take(), [["tablet", "picture"]]);
+	p.get("stranger", "shot");
+	assert.equal(p.shots.length, 3);
+});
+
+test("a picture of a slide that is already gone is not sent", async () => {
+	const p = presenter(["phone"]);
+	p.get("phone", "join", { picture: "auto" });
+	p.deck.index = 1;
+	p.remote.changed();
+	assert.equal(p.shots.length, 1, "one at a time");
+	p.shots[0]("old");
+	await tick();
+	assert.equal(p.full.some((m) => m.t === "picture"), false);
+	p.shots[1]("new");
+	await tick();
+	const sent = p.full.filter((m) => m.t === "picture");
+	assert.deepEqual(sent.map((m) => [m.index, m.data]), [[1, "new"]]);
+	p.get("phone", "leave");
+	p.remote.changed();
+	assert.equal(p.shots.length, 2);
 });

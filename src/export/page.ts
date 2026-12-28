@@ -1,4 +1,4 @@
-import { bufToBase64, mimeFor, nextFrame, withTimeout } from "../util";
+import { bufToBase64, mimeFor, nextFrame, sleep, withTimeout } from "../util";
 
 /** Undoes the app layout rules that would clip or offset the slides, and stops anything that moves. */
 const BASE_CSS = `
@@ -45,7 +45,7 @@ async function collectCss(doc: Document): Promise<string> {
 		seen.set(part, v);
 		return v;
 	};
-	const walk = (rules: CSSRuleList, base: string): string => {
+	const walk = (rules: ArrayLike<CSSRule>, base: string): string => {
 		let out = "";
 		for (const r of Array.from(rules)) {
 			const kind = r.constructor.name;
@@ -73,11 +73,18 @@ async function collectCss(doc: Document): Promise<string> {
 		}
 		return out;
 	};
-	let css = "";
+	let css = "", since = performance.now();
 	const sheets = [...Array.from(document.styleSheets), ...((document as any).adoptedStyleSheets || [])] as CSSStyleSheet[];
 	for (const sh of sheets) {
 		if (sh.disabled) continue;
-		try { css += walk(sh.cssRules, sh.href || document.baseURI); } catch { /* cross-origin sheet */ }
+		try {
+			// The app has thousands of rules. In small portions, a pointer or video on the slide keeps moving.
+			const rules = Array.from(sh.cssRules);
+			for (let i = 0; i < rules.length; i += 250) {
+				if (performance.now() - since > 8) { await sleep(0); since = performance.now(); }
+				css += walk(rules.slice(i, i + 250), sh.href || document.baseURI);
+			}
+		} catch { /* cross-origin sheet */ }
 	}
 	return (await fontCss(faces, css, doc)) + css;
 }
@@ -100,6 +107,9 @@ async function fontCss(faces: Face[], css: string, doc: Document): Promise<strin
 	return out;
 }
 
+/** Fonts that were read before. The remote gets a picture of every slide, and they are the same each time. */
+const files = new Map<string, string>();
+
 async function inlineUrls(css: string, base: string): Promise<string> {
 	const re = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']*))\s*\)/g;
 	const jobs = new Map<string, string>();
@@ -108,11 +118,14 @@ async function inlineUrls(css: string, base: string): Promise<string> {
 		const u = (m[1] ?? m[2] ?? m[3] ?? "").trim();
 		if (!u || u.startsWith("data:") || u.startsWith("#") || jobs.has(u)) continue;
 		try {
-			const abs = new URL(u, base).href;
+			const abs = new URL(u, base).href, known = files.get(abs);
+			if (known) { jobs.set(u, known); continue; }
 			const r = await withTimeout(fetch(abs), 8000, "Font");
 			if (!r.ok) throw new Error();
 			const b = await r.blob();
-			jobs.set(u, `data:${mimeFor(abs) || b.type || "application/octet-stream"};base64,${bufToBase64(await b.arrayBuffer())}`);
+			const data = `data:${mimeFor(abs) || b.type || "application/octet-stream"};base64,${bufToBase64(await b.arrayBuffer())}`;
+			jobs.set(u, data);
+			if (/\.(woff2?|ttf|otf)\b/i.test(abs)) files.set(abs, data);
 		} catch { jobs.set(u, "data:,"); }
 	}
 	return css.replace(re, (all, a, b, c) => {
@@ -157,4 +170,17 @@ export async function buildPageDoc(root: HTMLElement, w: number, h: number, body
 	if (doc.fonts) await withTimeout(doc.fonts.ready, 8000, "Fonts").catch(() => {});
 	await nextFrame();
 	return { doc, win, root: copy, sheets: Array.from(copy.children) as HTMLElement[], css, w, h, destroy: () => frame.remove() };
+}
+
+/** The classes of the app that say something about its look, and not about the device or the window. */
+export const bodyClass = () => document.body.className.split(/\s+/).filter((c) => !/^(is-(mobile|phone|tablet|ios|android|focused|fullscreen|hidden-frameless|frameless|maximized|translucent)|mod-(macos|windows|linux)|show-.*|emulate-mobile)$/.test(c)).join(" ");
+
+/** What is still being drawn, as a short label, or "" when nothing is known to be pending. */
+export function pending(host: HTMLElement): string {
+	// TikZJax shows an animated SVG while it compiles.
+	if (host.querySelector('script[type="text/tikz"], .block-language-tikz svg animate')) return "TikZ diagrams";
+	for (const m of Array.from(host.querySelectorAll(".mermaid"))) if (!m.querySelector("svg") && !m.querySelector(".mermaid-error")) return "Mermaid diagrams";
+	for (const i of Array.from(host.querySelectorAll("img"))) if (i.getAttribute("src") && !i.complete) return "images";
+	for (const e of Array.from(host.querySelectorAll<HTMLElement>(".is-loading, .loading-indicator"))) if (e.offsetParent) return "embedded content";
+	return "";
 }
