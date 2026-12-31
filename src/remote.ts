@@ -10,6 +10,8 @@ const TRIES = 5;
 /** The part of LAN Link's API that is used here. See github.com/kl012007/obsidian-lan-link. */
 interface Peer { readonly id: string; readonly name: string }
 interface LanChannel {
+	/** The devices that this plugin may use. Since LAN Link 1.1.0, others are not in here, and api.peers has only those that every plugin may use. */
+	readonly peers?: Peer[];
 	/** Goes to the device with the id `to`, or else to the one chosen in LAN Link. */
 	send(data: unknown, to?: string): void;
 	onMessage(cb: (data: unknown, from?: Peer) => void): () => void;
@@ -17,7 +19,7 @@ interface LanChannel {
 	onPeers?(cb: (peers: Peer[]) => void): () => void;
 	onStatus(cb: (connected: boolean, peer: string | null) => void): () => void;
 }
-interface LanApi { readonly connected: boolean; readonly peerName: string | null; readonly peers?: Peer[]; open(): void; channel(id: string): LanChannel }
+interface LanApi { readonly connected: boolean; readonly peerName: string | null; readonly peers?: Peer[]; open(): void; /** Since 1.1.0. */ connect?(id: string): void; channel(id: string): LanChannel }
 
 /** What the presenting device tells the remote. */
 interface State { t: "state"; on: boolean; index: number; count: number; step: number; steps: number; notes: string; next: string; ms: number }
@@ -97,13 +99,19 @@ export class Remote {
 	get picture() { return this.plugin.settings.remotePicture; }
 
 	private leave() {
-		const peers = this.api?.peers;
+		const peers = this.channel?.peers ?? this.api?.peers;
 		if (peers) for (const p of peers) this.send({ t: "leave" }, p.id);
 		else this.send({ t: "leave" });
 	}
 
-	/** Shows LAN Link, and comes back when the devices are connected. */
-	connect() { this.pad?.close(); this.wanted = true; this.attach()?.open(); }
+	/** Connects a device for this plugin, and comes back when that is done. Before LAN Link 1.1.0, it is for every plugin. */
+	connect() {
+		this.pad?.close();
+		this.wanted = true;
+		const api = this.attach();
+		if (api?.connect) api.connect(this.plugin.manifest.id);
+		else api?.open();
+	}
 
 	send(m: object, to?: string) { if (this.connected) try { this.channel?.send(m, to); } catch { /* The connection was just lost. */ } }
 

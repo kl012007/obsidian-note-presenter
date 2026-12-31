@@ -24,7 +24,7 @@ const { Remote } = await import(`data:text/javascript;base64,${Buffer.from(out.o
 globalThis.window ??= globalThis;
 
 /** A device that is presenting, with LAN Link connected to the given devices. The first is the chosen one. */
-function presenter(names, { old = false } = {}) {
+function presenter(names, { old = false, own = false } = {}) {
 	const sent = [], full = [], shots = [], on = {};
 	let peers = names.map((id) => ({ id, name: id }));
 	const channel = {
@@ -37,7 +37,10 @@ function presenter(names, { old = false } = {}) {
 		onStatus: (cb) => (on.status = cb, cb(peers.length > 0, peers[0]?.name ?? null), () => {}),
 		...(old ? {} : { onPeers: (cb) => (on.peers = cb, cb(peers), () => {}) }),
 	};
-	const api = { channel: () => channel, open() {}, ...(old ? {} : { get peers() { return peers; } }) };
+	const opened = [];
+	if (own) Object.defineProperty(channel, "peers", { get: () => peers });
+	// Since LAN Link 1.1.0, api.peers has only the devices that every plugin may use.
+	const api = { channel: () => channel, open: () => opened.push("open"), ...(own ? { connect: (id) => opened.push(id) } : {}), ...(old ? {} : { get peers() { return own ? [] : peers; } }) };
 	const deck = { index: 0, slides: [{ title: "A", notes: "hello" }], current: { step: 0, steps: [] } };
 	const remote = new Remote({
 		app: { workspace: { onLayoutReady: (f) => f(), on() {} }, plugins: { plugins: { "lan-link": { api } } } },
@@ -45,7 +48,7 @@ function presenter(names, { old = false } = {}) {
 		show: { deck, started: Date.now(), picture: () => new Promise((done) => shots.push((data = "data:image/jpeg;base64,AAAA") => done({ data, done: true }))) },
 	});
 	return {
-		remote, sent, full, shots, deck,
+		remote, sent, full, shots, deck, opened,
 		take: () => sent.splice(0),
 		get: (from, t, more) => on.message({ t, ...more }, old ? undefined : { id: from, name: from }),
 		connect(list) { peers = list.map((id) => ({ id, name: id })); on.status(peers.length > 0, peers[0]?.name ?? null); on.peers?.(peers); },
@@ -130,4 +133,17 @@ test("a picture of a slide that is already gone is not sent", async () => {
 	p.get("phone", "leave");
 	p.remote.changed();
 	assert.equal(p.shots.length, 2);
+});
+
+test("it connects a device for itself, or opens an older LAN Link", () => {
+	const p = presenter([], { own: true }), before = presenter([]);
+	p.remote.connect();
+	before.remote.connect();
+	assert.deepEqual([p.opened, before.opened], [["note-presenter"], ["open"]]);
+});
+
+test("leaving tells the devices that it may use", () => {
+	const p = presenter(["A", "B"], { own: true });
+	p.remote.leave();
+	assert.deepEqual(p.take(), [["A", "leave"], ["B", "leave"]]);
 });
